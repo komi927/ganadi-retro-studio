@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { S, RAD, clamp } from '../math.js';
 import { HEAD_LOCAL_CY, HEAD_PIVOT_Y, HEAD_RY, FLOOR_POSES } from './design.js';
-import { getFaceMaterial } from './faces.js?v=8';
+import { getFaceMaterial } from './faces.js?v=9';
 
 const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek']);
 
@@ -154,6 +154,10 @@ export class StudioCharacter {
       this.bunGroup = new THREE.Group();
       this.bunGroup.visible = false;
       this.bodyGroup.add(this.bunGroup);
+      const ink = new THREE.Mesh(geos.bunInk, mats.bunInk);
+      ink.name = 'Bun_Outline';
+      this.bunGroup.add(ink);
+      this.swappableParts.push({ mesh: ink, lowKey: 'bunInk', smoothKey: 'bunInk' });
       this.bunGroup.add(makePart('Bun', 'bunBody', 'bunBody', mats.bun));
       this.bunFaceMesh = new THREE.Mesh(geos.bunFace, getFaceMaterial('bun', initialStyle));
       this.bunFaceMesh.name = 'Bun_Face';
