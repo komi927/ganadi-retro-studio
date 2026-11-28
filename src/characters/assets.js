@@ -9,64 +9,82 @@ import {
 } from './geometry.js?v=2';
 
 function buildBunGeometry(lowPoly) {
-  // 頬をふっくらさせた胴に、耳と頭頂のひだを滑らかにつなぐ。
-  const centerY = 11.8;
-  const lobes = [
-    { x: -13.2, y: 18.6, z: .3, rx: 4.65, ry: 3.3, rz: 5.6, blend: 3.9 },
-    { x:  13.5, y: 18.9, z: .2, rx: 4.55, ry: 3.3, rz: 5.3, blend: 3.9 },
-    { x:  -1.8, y: 22.1, z: -.2, rx: 3.8, ry: 3.8, rz: 5.8, blend: 3.6 },
-    { x:   2.1, y: 22.4, z: -.4, rx: 3.6, ry: 4.2, rz: 5.4, blend: 2.5 },
-  ];
+  // 正面の外周を左頬から一周。耳の下の折り返しと、高さの違う二つのひだを残す。
+  const outline = new THREE.Path();
+  outline.moveTo(-15.6, 11.9);
+  outline.bezierCurveTo(-16.8, 7.0, -16.5, 2.4, -12.7, 1.2);
+  outline.bezierCurveTo(-9.0, -.2, -2.7, -.15, 3.8, .3);
+  outline.bezierCurveTo(11.2, .8, 15.4, 1.7, 16.0, 5.9);
+  outline.bezierCurveTo(16.6, 9.0, 15.6, 14.9, 13.4, 16.7);
+  outline.bezierCurveTo(15.7, 16.8, 17.7, 18.0, 17.3, 20.0);
+  outline.bezierCurveTo(17.0, 22.3, 12.0, 24.0, 8.6, 22.5);
+  outline.bezierCurveTo(6.9, 22.9, 5.4, 23.8, 4.6, 25.1);
+  outline.bezierCurveTo(3.5, 27.2, 2.5, 27.8, .8, 25.8);
+  outline.bezierCurveTo(-1.0, 26.1, -2.7, 26.7, -3.4, 25.0);
+  outline.bezierCurveTo(-3.9, 23.8, -5.5, 23.6, -6.9, 22.4);
+  outline.bezierCurveTo(-8.7, 24.2, -15.2, 23.2, -16.9, 20.6);
+  outline.bezierCurveTo(-18.0, 18.6, -16.8, 15.9, -12.7, 16.1);
+  outline.bezierCurveTo(-14.2, 15.2, -15.1, 13.7, -15.6, 11.9);
 
-  // 0 が表面。丸みのある胴から局所的にふくらませ、接続部に段差を作らない。
-  function field(x, y, z) {
-    const power = 2.45;
-    const body = (Math.abs(x / 16.4) ** power
-      + Math.abs((y - centerY) / 11.8) ** power
-      + Math.abs(z / 11.1) ** power) ** (1 / power);
-    let distance = (body - 1) * 11.1;
-    for (const lobe of lobes) {
-      const radius = Math.hypot((x - lobe.x) / lobe.rx, (y - lobe.y) / lobe.ry, (z - lobe.z) / lobe.rz);
-      const bump = (radius - 1) * lobe.ry;
-      const overlap = Math.max(0, 1 - Math.abs(distance - bump) / lobe.blend);
-      distance = Math.min(distance, bump) - overlap * overlap * lobe.blend * .25;
+  // 各曲線の両端を内側の楕円にも対応させる。耳の折れ目が頬の中央まで走らない。
+  const centerY = 12;
+  const ovalAngle = p => Math.atan2((p.y - centerY) / 11.8, p.x / 15.5);
+  const samples = lowPoly ? 5 : 8;
+  const section = [];
+  for (const curve of outline.curves) {
+    const start = ovalAngle(curve.v0);
+    const sweep = THREE.MathUtils.euclideanModulo(ovalAngle(curve.v3) - start, 2 * Math.PI);
+    for (let i = 0; i < samples; i++) {
+      const t = i / samples;
+      const angle = start + sweep * t;
+      section.push({ edge: curve.getPoint(t), innerX: 15.5 * Math.cos(angle), innerY: 11.8 * Math.sin(angle) });
     }
-    return distance;
   }
-
-  const body = lowPoly ? new THREE.SphereGeometry(1, 32, 24) : new THREE.SphereGeometry(1, 56, 40);
-  const position = body.attributes.position;
-  const normal = body.attributes.normal;
-  const surfaceNormal = new THREE.Vector3();
-  const step = .025;
-  for (let i = 0; i < position.count; i++) {
-    const dx = position.getX(i);
-    const dy = position.getY(i);
-    const dz = position.getZ(i);
-    let inside = 0;
-    let outside = 26;
-    for (let j = 0; j < 16; j++) {
-      const radius = (inside + outside) * .5;
-      if (field(dx * radius, centerY + dy * radius, dz * radius) < 0) inside = radius;
-      else outside = radius;
+  const sides = section.length;
+  const layers = lowPoly ? 18 : 32;
+  const positions = [0, centerY * S, -11.2 * S];
+  const indices = [];
+  for (let layer = 1; layer < layers; layer++) {
+    const latitude = Math.PI * (layer / layers - .5);
+    const depth = Math.sin(latitude);
+    const radius = Math.cos(latitude) ** .83;
+    // 耳とひだは外周の近くに収め、顔と後頭部は滑らかな丸い面に戻す。
+    const round = THREE.MathUtils.smoothstep(Math.abs(depth), .06, .63);
+    for (let i = 0; i < sides; i++) {
+      const { edge, innerX, innerY } = section[i];
+      const x = THREE.MathUtils.lerp(edge.x, innerX, round);
+      const y = THREE.MathUtils.lerp(edge.y - centerY, innerY, round);
+      positions.push(radius * x * S, (centerY + radius * y) * S, depth * 11.2 * S);
+      const a = 1 + (layer - 1) * sides + i;
+      const b = 1 + (layer - 1) * sides + (i + 1) % sides;
+      if (layer === 1) indices.push(0, b, a);
+      if (layer === layers - 1) indices.push(a, b, 1 + layer * sides);
+      else indices.push(a, b, b + sides, a, b + sides, a + sides);
     }
-    const x = dx * inside;
-    const y = centerY + dy * inside;
-    const z = dz * inside;
-    position.setXYZ(i, x * S, y * S, z * S);
-    surfaceNormal.set(
-      field(x + step, y, z) - field(x - step, y, z),
-      field(x, y + step, z) - field(x, y - step, z),
-      field(x, y, z + step) - field(x, y, z - step)
-    ).normalize();
-    normal.setXYZ(i, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z);
   }
-  // セルシェーダーでも頬と耳に角が出ないよう、表面の法線を共通で使う。
+  positions.push(0, centerY * S, 11.2 * S);
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  body.setIndex(indices);
+  body.computeVertexNormals();
   ensureFlatNormalAttribute(body);
   const face = createLowPolyFacePatchGeometry(body, {
     width: 36, bottom: 0, top: 27, centerY: 0, pivotY: 0,
   });
-  return { bunBody: body, bunFace: face };
+
+  // 背面だけが見える墨線の殻。回転時も透過PNG・GLBでも同じ輪郭になる。
+  const ink = body.clone();
+  const vertex = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  for (let i = 0; i < ink.attributes.position.count; i++) {
+    normal.fromBufferAttribute(body.attributes.normal, i);
+    vertex.fromBufferAttribute(body.attributes.position, i).addScaledVector(normal, .49 * S);
+    ink.attributes.position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+  }
+  ink.index.array.reverse();
+  ink.computeVertexNormals();
+  ensureFlatNormalAttribute(ink);
+  return { bunBody: body, bunFace: face, bunInk: ink };
 }
 
 export function buildSharedAssets() {
@@ -76,7 +94,8 @@ export function buildSharedAssets() {
   // Prop Cel Materials
   const mats = {
     fur:        furMat,
-    bun:        createCelMaterial('#FFF9ED', '#F1E6D5', '#D9C6AE'),
+    bun:        createCelMaterial('#FFFCF4', '#F5EEDF', '#E5D8C3'),
+    bunInk:     createCelMaterial('#211F20', '#211F20', '#211F20'),
     halo:       createCelMaterial('#FFF199', '#FFD444', '#E5A81B'),
     angelWing:  createCelMaterial('#FFFFFF', '#EBF3FD', '#D2E2F5'),
     devilHorn:  createCelMaterial('#42424A', '#28282F', '#14151A'),
