@@ -1,18 +1,19 @@
 import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=2';
-import { playSfx, toggleAudio } from './audio.js';
+import { playSfx, toggleAudio } from './audio.js?v=2';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
 import { StudioCharacter } from './characters/character.js?v=14';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=10';
-import { createWorld } from './world/scene.js?v=10';
+import { createWorld } from './world/scene.js?v=11';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
+import { createNapHunt } from './world/nap-hunt.js?v=1';
 import { createFootprints } from './world/footprints.js?v=10';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js';
+import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=2';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
@@ -1052,6 +1053,10 @@ function initApp() {
     tapNdc.set(x * 2 - 1, 1 - y * 2);
     tapRaycaster.setFromCamera(tapNdc, camera);
 
+    if (napHunt.active) {
+      napHunt.tap(tapRaycaster);
+      return;
+    }
     const actors = companion?.root.visible ? [player, companion] : [player];
     const owners = new Map();
     actors.forEach((actor) => {
@@ -1079,9 +1084,10 @@ function initApp() {
       playSfx('emote');
       showToast(enabled ? '💨 ダッシュON' : '🚶 通常スピード');
     },
-    stopAutoRotate: () => { document.getElementById('chkAutoRot').checked = false; },
+    stopAutoRotate: () => { if (!napHunt.active) document.getElementById('chkAutoRot').checked = false; },
     tap: petAtPoint,
     handleGlobalKey: (event) => {
+      if (napHunt.active) return napHunt.handleKey(event);
       if (!photoPreview?.open) return menus.handleKey(event);
       if (event.code === 'KeyP' && !event.repeat) saveResidentPhoto();
       return true;
@@ -1096,6 +1102,13 @@ function initApp() {
     },
   });
 
+  const napHunt = createNapHunt({
+    world, graphics, canvas, appState, releaseHeldControls,
+    plazaActors: () => [player, companion, ...crowd].filter(actor => actor?.root.visible),
+    createActor: id => new StudioCharacter(CHARACTERS[id], characterAssets[id], worldScene, charScene, false, appState.styleMode),
+  });
+  document.getElementById('btnNapHunt').addEventListener('click', () => napHunt.start());
+
   // Orientation & mobile browser dynamic toolbar resize handling
   let orientTimer = null;
   function handleViewportChange() {
@@ -1103,10 +1116,11 @@ function initApp() {
     if (orientTimer) clearTimeout(orientTimer);
     orientTimer = setTimeout(() => {
       rebuildRenderTargets();
+      napHunt.resize();
       if (appState.studioFormZoom !== null) fitStudioFormZoom();
       menus.syncLayout();
       syncVirtualPadVisibility();
-      if (plazaState.focus) framePlazaFocus();
+      if (plazaState.focus && !napHunt.active) framePlazaFocus();
     }, 140);
   }
   window.addEventListener('orientationchange', handleViewportChange);
@@ -1220,6 +1234,10 @@ function initApp() {
   }
 
   function updateSimulation(dt, timeSec) {
+    if (napHunt.active) {
+      napHunt.update(dt);
+      return;
+    }
     const isDraggingCanvas = appState.canvasPointers.size > 0;
     if (appState.autoRotate && !isDraggingCanvas) {
       appState.yawDeg = (appState.yawDeg + dt * 36) % 360;
@@ -1379,6 +1397,7 @@ function initApp() {
   menus.syncLayout();
   switchMode(appState.mode);
   setSnackStage(0);
+  if (new URLSearchParams(location.search).get('play') === 'nap') napHunt.start();
   requestAnimationFrame(animate);
 }
 

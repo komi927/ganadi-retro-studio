@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js';
+import { playSfx } from '../audio.js?v=2';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { buildPlaza } from './plaza.js?v=10';
 
@@ -414,7 +414,7 @@ export function createWorld(worldScene, charScene, mats) {
   }
 
   return {
-    worldPropsGroup, treeOccluders, plaza, obstacles,
+    worldPropsGroup, treeOccluders, plaza, cushionGroup, obstacles,
     ballState, cushionState, riceState, spawnRiceSparkles, setMode, setEvening, updateProps,
   };
 }

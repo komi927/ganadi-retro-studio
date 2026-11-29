@@ -28,7 +28,15 @@ export function playSfx(type) {
     osc.connect(gain);
     gain.connect(ctx.destination);
 
-    if (type === 'jump') {
+    if (type === 'bell') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1050, now);
+      osc.frequency.setValueAtTime(1570, now + .11);
+      gain.gain.setValueAtTime(.05, now);
+      gain.gain.exponentialRampToValueAtTime(.001, now + .46);
+      osc.start(now);
+      osc.stop(now + .47);
+    } else if (type === 'jump') {
       osc.type = 'square';
       osc.frequency.setValueAtTime(320, now);
       osc.frequency.exponentialRampToValueAtTime(640, now + 0.11);

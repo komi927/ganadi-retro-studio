@@ -1,5 +1,5 @@
 import { WORLD_HALF, RAD, clamp } from '../math.js';
-import { playSfx } from '../audio.js';
+import { playSfx } from '../audio.js?v=2';
 
 export function createWorldInteractions(world, setBubble) {
   const { obstacles, ballState, cushionState, riceState, spawnRiceSparkles } = world;
