@@ -1,0 +1,62 @@
+body.nap-playing :is(#hudChrome, #btnToggleHud, #speechBubble, #plazaBubble, #settingsDrawer, #drawerBackdrop) { display: none; }
+.nap-ui[hidden], #napAlbum:not([open]), #napAlbum [hidden] { display: none; }
+.nap-ui {
+  position: absolute; inset: 0; z-index: 38; pointer-events: none;
+  color: #253b33;
+}
+.nap-bar {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding: calc(12px + var(--sat)) calc(14px + var(--sar)) 0 calc(14px + var(--sal));
+}
+.nap-bar h1, .nap-bar > div, .nap-note, #napAlbum {
+  background: #fffaf0; border: 2px solid #33483e; box-shadow: 0 3px 0 #33483e;
+}
+.nap-bar h1 {
+  margin: 0; padding: 7px 13px; font-size: clamp(13px, 2vw, 17px); border-radius: 14px;
+}
+.nap-bar h1 span { color: #a76129; }
+.nap-bar > div { display: flex; gap: 2px; padding: 2px; border-radius: 14px; pointer-events: auto; }
+.nap-bar button, .nap-actions button, #napAlbum header button {
+  cursor: pointer; border-radius: 10px; min-height: 38px; padding: 5px 12px; font-size: 13px; font-weight: 800;
+}
+.nap-ui button:focus-visible, #napAlbum button:focus-visible { outline: 3px solid #9a5b20; outline-offset: 2px; }
+.nap-bar button:hover, #napAlbum header button:hover { background: #e6efdf; }
+.nap-note {
+  pointer-events: auto; position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: calc(18px + var(--sab)); width: min(510px, calc(100% - 24px - var(--sal) - var(--sar)));
+  border-radius: 18px; padding: 14px 18px; text-align: center;
+}
+.nap-note h2, #napAlbum h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.nap-note p, #napAlbumNote { margin: 5px 0 10px; font-size: 13px; line-height: 1.6; }
+.nap-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.nap-actions button {
+  border: 1.5px solid #728979; background: #f4f6e9; color: #264637; min-height: 42px;
+}
+.nap-actions button:hover { background: #dbead8; }
+.nap-actions button.primary, #napSave { background: #315d47; color: white; border-color: #315d47; }
+.nap-actions:empty { display: none; }
+#napAlbum {
+  color: #253b33; border-radius: 20px; padding: 16px;
+  width: min(500px, calc(100vw - 24px)); max-height: 90dvh; overflow-y: auto; touch-action: pan-y;
+}
+#napAlbum::backdrop { background: rgb(26 42 37 / 72%); }
+#napAlbum header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#napAlbumNote { color: #47594b; }
+#napPrint { margin: 10px auto; padding: 7px 7px 4px; background: white; border: 1px solid #d1c9b9; }
+#napPrint img { display: block; width: 100%; height: min(40dvh, 320px); object-fit: contain; background: #f6f4eb; }
+#napPrintCaption { font-size: 13px; padding: 5px 2px; font-weight: 700; text-align: center; }
+#napThumbs { margin: 12px 0; }
+#napThumbs button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #315d47; }
+#napThumbs button:disabled { border-style: dashed; opacity: .65; }
+@media (max-width: 450px) {
+  .nap-bar { padding-inline: 8px; }
+  .nap-bar h1 { padding-inline: 8px; }
+  .nap-bar button { padding-inline: 8px; }
+  .nap-note { padding: 11px 9px; bottom: calc(10px + var(--sab)); }
+}
+@media (max-height: 450px) {
+  .nap-note { padding: 6px 10px; bottom: calc(4px + var(--sab)); width: max-content; max-width: 95%; }
+  .nap-note h2 { font-size: 14px; }
+  .nap-note p { margin: 0 0 3px; }
+  .nap-actions button { min-height: 33px; }
+}

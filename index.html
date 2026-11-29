@@ -13,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles/app.css?v=11" />
+  <link rel="stylesheet" href="./styles/nap-hunt.css?v=1" />
 </head>
 <body>
 
@@ -58,6 +59,7 @@
       <div id="plazaTools" hidden>
         <button id="btnPlazaMenu" type="button" class="pixel-btn glass-panel rounded-xl px-2.5 text-xs font-extrabold" aria-controls="worldStops" aria-expanded="false">広場メニュー</button>
         <div id="worldStops" class="glass-panel pixel-card rounded-xl p-1.5" role="group" aria-label="広場メニュー" hidden>
+          <button id="btnNapHunt" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🔎 かくれんぼで遊ぶ</button>
           <button id="btnCompanion" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🐾 相方を呼ぶ</button>
           <button id="btnVisitBench" type="button" aria-label="ゴンニョンイのベンチへ" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🪑 ベンチへ</button>
           <button id="btnVisitSnack" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🍰 おやつ台へ</button>
@@ -110,6 +112,20 @@
       </div>
     </div>
 
+    <section id="napHunt" class="nap-ui" aria-labelledby="napTitle" hidden>
+      <header class="nap-bar">
+        <h1 id="napTitle"><span aria-hidden="true">☀</span> おひるね前の一枚</h1>
+        <div><button id="napAlbumOpen" type="button">写真帳</button><button id="napExit" type="button">広場に戻る</button></div>
+      </header>
+      <section class="nap-note" aria-label="遊び方と操作">
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <h2 id="napHeading"></h2>
+          <p id="napMessage"></p>
+        </div>
+        <div id="napChoices" class="nap-actions"></div>
+      </section>
+    </section>
+
     <!-- Error Message Box (never uses alert) -->
     <div id="errorBanner" class="hidden absolute inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
       <div class="glass-panel pixel-card rounded-2xl max-w-md w-full p-5 text-center space-y-2">
@@ -121,6 +137,14 @@
     <!-- Toast Notification Container -->
     <div id="toastContainer" class="absolute left-1/2 z-40 pointer-events-none"></div>
   </main>
+
+  <dialog id="napAlbum" aria-labelledby="napAlbumTitle">
+    <header><h2 id="napAlbumTitle">おひるね写真帳</h2><button id="napAlbumClose" type="button" aria-label="写真帳を閉じる">閉じる</button></header>
+    <p id="napAlbumNote"></p>
+    <figure id="napPrint" hidden><img id="napPrintImage" alt="" /><figcaption id="napPrintCaption"></figcaption></figure>
+    <div id="napThumbs" class="nap-actions" aria-label="場所別の写真"></div>
+    <div class="nap-actions"><button id="napSave" type="button">PNGを保存</button><button id="napReplay" type="button">もう一度探す</button></div>
+  </dialog>
 
   <dialog id="benchPhotoPreview" class="pixel-card" aria-label="ゴンニョンイが撮った写真">
     <img id="benchPhotoImage" alt="ゴンニョンイが撮影したガナディとゴニャニ" draggable="false" />
@@ -307,6 +331,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=16"></script>
+  <script type="module" src="./src/app.js?v=17"></script>
 </body>
 </html>
