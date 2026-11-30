@@ -1,5 +1,39 @@
-import { WORLD_HALF, RAD, clamp } from '../math.js';
+import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
 import { playSfx } from '../audio.js?v=2';
+
+// Circle against tree trunks and oriented boxes. Resolve along the closest face
+// when a spawn or an existing saved position starts inside the obstacle.
+export function resolveGroundContact(pos, obstacles, radius = .55) {
+  const limit = WORLD_HALF - .9;
+  pos.x = clamp(pos.x, -limit, limit);
+  pos.z = clamp(pos.z, -limit, limit);
+  for (const o of obstacles) {
+    const dx = pos.x - o.x, dz = pos.z - o.z;
+    if (o.r !== undefined) {
+      const distance = Math.hypot(dx, dz);
+      if (distance >= radius + o.r) continue;
+      pos.x = o.x + (distance ? dx/distance : 1) * (radius + o.r);
+      pos.z = o.z + (distance ? dz/distance : 0) * (radius + o.r);
+      continue;
+    }
+    const x = dx*o.c - dz*o.s, z = dx*o.s + dz*o.c;
+    if (Math.abs(x) >= o.hw + radius || Math.abs(z) >= o.hd + radius) continue;
+    const nx = x - clamp(x, -o.hw, o.hw), nz = z - clamp(z, -o.hd, o.hd);
+    const d = Math.hypot(nx,nz);
+    if (d >= radius) continue;
+    let pushX = 0, pushZ = 0;
+    if (d > .00001) {
+      pushX = nx * (radius-d)/d;
+      pushZ = nz * (radius-d)/d;
+    } else if (o.hw - Math.abs(x) < o.hd - Math.abs(z)) {
+      pushX = (Math.sign(x) || 1)*(o.hw + radius) - x;
+    } else {
+      pushZ = (Math.sign(z) || 1)*(o.hd + radius) - z;
+    }
+    pos.x += pushX*o.c + pushZ*o.s;
+    pos.z += -pushX*o.s + pushZ*o.c;
+  }
+}
 
 export function createWorldInteractions(world, setBubble) {
   const { obstacles, ballState, cushionState, riceState, spawnRiceSparkles } = world;
@@ -15,19 +49,7 @@ export function createWorldInteractions(world, setBubble) {
       }
     }
 
-    const lim = WORLD_HALF - 0.9;
-    ch.pos.x = clamp(ch.pos.x, -lim, lim);
-    ch.pos.z = clamp(ch.pos.z, -lim, lim);
-
-    for (const tr of obstacles) {
-      const dx = ch.pos.x - tr.x, dz = ch.pos.z - tr.z;
-      const d = Math.hypot(dx, dz);
-      const minD = tr.r + 0.55;
-      if (d < minD && d > 0.001) {
-        ch.pos.x = tr.x + (dx / d) * minD;
-        ch.pos.z = tr.z + (dz / d) * minD;
-      }
-    }
+    resolveGroundContact(ch.pos, obstacles);
 
     // Bouncy Pink Cushion Trampoline
     const dCush = Math.hypot(ch.pos.x - cushionState.pos.x, ch.pos.z - cushionState.pos.z);

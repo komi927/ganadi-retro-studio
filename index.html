@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles/app.css?v=11" />
-  <link rel="stylesheet" href="./styles/nap-hunt.css?v=1" />
+  <link rel="stylesheet" href="./styles/nap-hunt.css?v=2" />
 </head>
 <body>
 
@@ -115,7 +115,7 @@
     <section id="napHunt" class="nap-ui" aria-labelledby="napTitle" hidden>
       <header class="nap-bar">
         <h1 id="napTitle"><span aria-hidden="true">☀</span> おひるね前の一枚</h1>
-        <div><button id="napAlbumOpen" type="button">写真帳</button><button id="napExit" type="button">広場に戻る</button></div>
+        <div><button id="napMapOpen" type="button">地図</button><button id="napAlbumOpen" type="button">写真帳</button><button id="napExit" type="button">広場に戻る</button></div>
       </header>
       <section class="nap-note" aria-label="遊び方と操作">
         <div role="status" aria-live="polite" aria-atomic="true">
@@ -137,6 +137,12 @@
     <!-- Toast Notification Container -->
     <div id="toastContainer" class="absolute left-1/2 z-40 pointer-events-none"></div>
   </main>
+
+  <dialog id="napMap" aria-labelledby="napMapTitle">
+    <header><h2 id="napMapTitle">こもれび広場の地図</h2><button id="napMapClose" type="button">閉じる</button></header>
+    <canvas id="napMapCanvas" width="680" height="680" aria-label="広場と6つの行き先。足元の赤い印が現在地です。"></canvas>
+    <p id="napMapPosition"></p>
+  </dialog>
 
   <dialog id="napAlbum" aria-labelledby="napAlbumTitle">
     <header><h2 id="napAlbumTitle">おひるね写真帳</h2><button id="napAlbumClose" type="button" aria-label="写真帳を閉じる">閉じる</button></header>
@@ -331,6 +337,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=17"></script>
+  <script type="module" src="./src/app.js?v=18"></script>
 </body>
 </html>

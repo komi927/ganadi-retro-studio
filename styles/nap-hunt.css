@@ -60,3 +60,37 @@ body.nap-playing :is(#hudChrome, #btnToggleHud, #speechBubble, #plazaBubble, #se
   .nap-note p { margin: 0 0 3px; }
   .nap-actions button { min-height: 33px; }
 }
+.nap-ui > #joyZone {
+  position: absolute; bottom: calc(17px + var(--sab)); left: calc(18px + var(--sal));
+}
+.nap-ui #joyBase { background: rgb(255 250 232 / 82%); border-color: #365943; }
+.nap-ui #joyKnob { border-color: #365943; background: #fffaf0; }
+.nap-ui #joyDashBadge { display: none; }
+.nap-ui.exploring .nap-note { width: max-content; max-width: min(500px, calc(100% - 260px)); }
+#napMap:not([open]), .nap-bar button[hidden] { display: none; }
+#napMap {
+  padding: 12px; border: 2px solid #33483e; border-radius: 16px; background: #fffaf0; color: #253b33;
+  width: min(510px, 94vw, 77dvh); max-height: 96dvh; overflow-y: auto; touch-action: pan-y;
+}
+#napMap::backdrop { background: rgb(26 42 37 / 65%); }
+#napMap header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#napMap h2 { font-size: 17px; font-weight: 800; }
+#napMap button { padding: 8px 10px; border-radius: 8px; font-weight: 700; }
+#napMap button:hover { background: #e6efdf; }
+#napMapCanvas { display: block; width: 100%; height: auto; border-radius: 8px; margin: 5px 0; }
+#napMapPosition { font-size: 12px; }
+@media (max-width: 750px), (max-height: 450px) {
+  .nap-ui.exploring .nap-note {
+    left: auto; right: calc(8px + var(--sar)); transform: none; bottom: calc(10px + var(--sab));
+    width: min(330px, calc(100% - 137px - var(--sal) - var(--sar))); max-width: none;
+    padding: 8px 9px;
+  }
+  .nap-ui.exploring .nap-note h2 { font-size: 15px; }
+  .nap-ui.exploring .nap-note p { margin: 2px 0 4px; font-size: 12px; }
+  .nap-ui > #joyZone { left: calc(8px + var(--sal)); bottom: calc(12px + var(--sab)); }
+  .nap-ui #joyBase { width: 88px; height: 88px; }
+  .nap-ui #joyZone { width: 104px; height: 104px; }
+  .nap-bar { padding-inline: 6px; }
+  .nap-bar button { padding-inline: 6px; }
+  .nap-bar h1 { padding-inline: 6px; }
+}
