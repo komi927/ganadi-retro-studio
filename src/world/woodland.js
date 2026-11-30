@@ -23,17 +23,22 @@ export function placePoint(place, x, z) {
 }
 
 function paintMeadow(places) {
+  // The original 21-unit lawn repeated a two-square tile seven times.
+  const squareSize = 1.5;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
+  canvas.width = canvas.height = Math.round((2 * HALF / squareSize) * 32);
   const ctx = canvas.getContext('2d'), unit = canvas.width / (2 * HALF);
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(unit, unit);
-  const grass = ctx.createLinearGradient(-HALF, -HALF, HALF, HALF);
-  grass.addColorStop(0, '#abc99c');
-  grass.addColorStop(.55, '#c3dba5');
-  grass.addColorStop(1, '#cbdcac');
-  ctx.fillStyle = grass;
+  ctx.fillStyle = '#bdf0b5';
   ctx.fillRect(-HALF, -HALF, 2 * HALF, 2 * HALF);
+  ctx.fillStyle = '#a8e4a0';
+  const reach = Math.ceil(HALF / squareSize);
+  for (let row = -reach; row < reach; row++) {
+    for (let col = -reach; col < reach; col++) {
+      if ((row + col) % 2 === 0) ctx.fillRect(col * squareSize, row * squareSize, squareSize, squareSize);
+    }
+  }
   const path = new Path2D();
   const ring = places.map(p => placePoint(p, 0, 3.1));
   path.moveTo(ring[0].x, ring[0].z);
