@@ -3,7 +3,7 @@ import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
 import { playSfx } from '../audio.js?v=2';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { buildWoodland } from './woodland.js?v=1';
+import { buildWoodland } from './woodland.js?v=2';
 import { buildPlaza } from './plaza.js?v=10';
 
 export function createWorld(worldScene, charScene, mats) {
@@ -12,6 +12,7 @@ export function createWorld(worldScene, charScene, mats) {
     uTop:    { value: new THREE.Color('#9cd7ff') },
     uBottom: { value: new THREE.Color('#e8f7ff') },
     uEvening: { value: 0 },
+    uMeadow: { value: 0 },
   };
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(95, 24, 16),
@@ -30,12 +31,20 @@ export function createWorld(worldScene, charScene, mats) {
         uniform vec3 uTop;
         uniform vec3 uBottom;
         uniform float uEvening;
+        uniform float uMeadow;
         varying vec3 vWorldPos;
         void main() {
           vec3 direction = normalize(vWorldPos);
           float h = clamp(direction.y * 1.35 + 0.18, 0.0, 1.0);
           float light = dot(direction, normalize(vec3(-0.44, 0.10, -1.0)));
           vec3 sky = mix(uBottom, uTop, h);
+          if (uMeadow > .5) {
+            float bearing = atan(direction.z, direction.x);
+            float ridge = .012 + .035 * sin(2.0 * bearing + .6) + .02 * sin(3.0 * bearing - 1.2);
+            float belowRidge = 1.0 - smoothstep(ridge - .004, ridge + .004, direction.y);
+            vec3 hills = mix(vec3(.69, .81, .77), vec3(.77, .69, .72), uEvening);
+            sky = mix(sky, hills, .7 * belowRidge);
+          }
           sky = mix(sky, vec3(1.0, .91, .67), uEvening * smoothstep(.9981, .999, light));
           gl_FragColor = vec4(sky, 1.0);
         }
@@ -52,7 +61,7 @@ export function createWorld(worldScene, charScene, mats) {
   charScene.add(worldPropsGroup);
   const woodland = buildWoodland(worldPropsGroup);
 
-  // Sunny Pastel Green Checkerboard Meadow Floor (NearestFilter)
+  // Meadow and paths share a texture with the walking map.
   const floorTex = new THREE.CanvasTexture(woodland.meadow);
   floorTex.minFilter = THREE.NearestFilter;
   floorTex.magFilter = THREE.NearestFilter;
@@ -80,7 +89,7 @@ export function createWorld(worldScene, charScene, mats) {
   plazaMesh.position.y = 0.005;
   worldMeadowGroup.add(plazaMesh);
 
-  // Chunky DS-style Low-Poly Pastel Trees around the perimeter (in worldScene)
+  // Shade trees beside the bench and the southern approach.
   const treeTrunkGeo = ensureFlatNormalAttribute(new THREE.CylinderGeometry(0.22, 0.30, 1.3, 6), true);
   const treeCanopy1 = ensureFlatNormalAttribute(new THREE.IcosahedronGeometry(0.84, 0), true);
   const treeCanopy2 = ensureFlatNormalAttribute(new THREE.IcosahedronGeometry(0.56, 0), true);
@@ -90,11 +99,8 @@ export function createWorld(worldScene, charScene, mats) {
   treeDepthMat.colorWrite = false;
   charScene.add(treeOccluders);
   const treeCoords = [
-    [-8.4, -8.2, 1.12],
-    [ 8.2, -7.8, 1.04],
-    [-8.6,  6.0, 0.98],
-    [ 8.4,  6.4, 1.08],
-    [ 0.2, -9.0, 0.96],
+    [-6.9, -5.65, 1.05],
+    [7.1, 12.4, .85],
   ];
   const trees = [];
   const treeShadows = [];
@@ -131,15 +137,9 @@ export function createWorld(worldScene, charScene, mats) {
   const flStemGeo = ensureFlatNormalAttribute(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 5), true);
   const flPetalGeo = ensureFlatNormalAttribute(new THREE.OctahedronGeometry(0.09, 0), true);
   const flCenterGeo = ensureFlatNormalAttribute(new THREE.OctahedronGeometry(0.07, 0), true);
-  let seed = 4201;
-  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const petalMats = [mats.flPink, mats.flSky, mats.flYellow];
-  for (let i = 0; i < 26; i++) {
-    const fx = (rand() * 2 - 1) * (WORLD_HALF - 1.3);
-    const fz = (rand() * 2 - 1) * (WORLD_HALF - 1.3);
-    if (Math.hypot(fx, fz) < 2.9) continue;
-    if (Math.hypot(fx + 3.8, fz + 2.4) < 1.6) continue;
-    if (Math.hypot(fx - 3.8, fz + 2.8) < 1.6) continue;
+  const blooms = [[-12.9, 8.2], [-12.56, 8.26], [-12.72, 8.54], [14.05, 7.25], [14.4, 7.38]];
+  for (const [i, [fx, fz]] of blooms.entries()) {
     const fg = new THREE.Group();
     const st = new THREE.Mesh(flStemGeo, mats.stemGreen);
     st.position.y = 0.13;
@@ -320,6 +320,7 @@ export function createWorld(worldScene, charScene, mats) {
   function setEvening(isWorld, evening) {
     const sunset = isWorld && evening;
     skyUniforms.uEvening.value = Number(sunset);
+    skyUniforms.uMeadow.value = Number(isWorld);
     skyUniforms.uTop.value.set(sunset ? '#9c8abd' : isWorld ? '#9cd7ff' : '#98b4d3');
     skyUniforms.uBottom.value.set(sunset ? '#ffcbaf' : isWorld ? '#e8f7ff' : '#b0c6df');
     floorMesh.material.color.set(sunset ? 0xdac7ae : 0xffffff);

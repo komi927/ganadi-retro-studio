@@ -1,14 +1,20 @@
 import { THREE } from '../three.js';
 import { WORLD_HALF as HALF } from '../math.js?v=3';
 
-// Local +Z is the entrance from the plaza. Each landmark has two different pockets of cover.
+// Local +Z faces the plaza. One hiding place uses the landmark itself, the other a nearby prop.
 const landmarks = [
-  { id: 'bench', label: 'ベンチ', name: '木こりの休憩所', x: -16, z: -10, clue: '木を切る音が聞こえたよ。', pockets: [[-3.6, .5], [2, -3.5]] },
-  { id: 'well', label: '井戸', name: '青屋根の井戸', x: 0, z: -19, clue: 'ぽちゃん、って音がしたよ。', pockets: [[3.5, 1], [-2.1, -3.6]] },
-  { id: 'snack', label: 'おやつ台', name: '木いちご屋台', x: 16, z: -10, clue: '甘酸っぱいにおいがするよ。', pockets: [[-3.6, .8], [2.4, -3.6]] },
-  { id: 'orchard', label: '果樹園', name: 'りんごの果樹園', x: 17, z: 9, clue: '赤い実がひとつ落ちたよ。', pockets: [[3.7, 1], [-2.3, -3.6]] },
-  { id: 'mill', label: '風車', name: '小麦の風車', x: 0, z: 19, clue: '大きな羽根の影が見えるよ。', pockets: [[-3.6, 1.4], [2.5, -3.6]] },
-  { id: 'cushion', label: 'クッション', name: '森のテント', x: -16, z: 10, clue: '布の屋根が風でぱたぱたしてる。', pockets: [[3.8, .6], [-2.2, -3.6]] },
+  { id: 'bench', label: 'ベンチ', name: '木こりの休憩所', x: -16, z: -10, clue: '木を切る音が聞こえたよ。',
+    landmarkHide: [.42, -1.13], cover: { kind: 'logs', x: -3.6, z: .45 } },
+  { id: 'well', label: '井戸', name: '青屋根の井戸', x: 0, z: -19, clue: 'ぽちゃん、って音がしたよ。',
+    landmarkHide: [.32, -1.73], cover: { kind: 'stone', x: 3.5, z: .65 } },
+  { id: 'snack', label: 'おやつ台', name: '木いちご屋台', x: 16, z: -10, clue: '甘酸っぱいにおいがするよ。',
+    landmarkHide: [.65, -1.47], cover: { kind: 'crates', x: -3.3, z: -.35 } },
+  { id: 'orchard', label: '果樹園', name: 'りんごの果樹園', x: 17, z: 9, clue: '赤い実がひとつ落ちたよ。',
+    landmarkHide: [-1.53, -1.45], cover: { kind: 'appleBin', x: 3.45, z: .25 } },
+  { id: 'mill', label: '風車', name: '小麦の風車', x: 0, z: 19, clue: '大きな羽根の影が見えるよ。',
+    landmarkHide: [.45, -2.05], cover: { kind: 'hay', x: -3.35, z: .35 } },
+  { id: 'cushion', label: 'クッション', name: '森のテント', x: -16, z: 10, clue: '布の屋根が風でぱたぱたしてる。',
+    landmarkHide: [.32, -2.05], cover: { kind: 'stone', x: 3.6, z: .50 } },
 ].map(p => ({ ...p, yaw: Math.atan2(-p.x, -p.z) }));
 
 export function placePoint(place, x, z) {
@@ -22,14 +28,12 @@ function paintMeadow(places) {
   const ctx = canvas.getContext('2d'), unit = canvas.width / (2 * HALF);
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(unit, unit);
-  ctx.fillStyle = '#b7d894';
+  const grass = ctx.createLinearGradient(-HALF, -HALF, HALF, HALF);
+  grass.addColorStop(0, '#abc99c');
+  grass.addColorStop(.55, '#c3dba5');
+  grass.addColorStop(1, '#cbdcac');
+  ctx.fillStyle = grass;
   ctx.fillRect(-HALF, -HALF, 2 * HALF, 2 * HALF);
-  for (let x = -HALF; x < HALF; x += 2) for (let z = -HALF; z < HALF; z += 2) {
-    if ((x + z - 2 * HALF) % 4 === 0) {
-      ctx.fillStyle = '#b2d38e';
-      ctx.fillRect(x, z, 2, 2);
-    }
-  }
   const path = new Path2D();
   const ring = places.map(p => placePoint(p, 0, 3.1));
   path.moveTo(ring[0].x, ring[0].z);
@@ -45,15 +49,23 @@ function paintMeadow(places) {
     path.quadraticCurveTo(ring[i].x*.65 + 1.8, ring[i].z*.34, ring[i].x, ring[i].z);
   }
   ctx.lineCap = ctx.lineJoin = 'round';
-  for (const [width, color] of [[2.45,'#9fba7c'],[2.2,'#dec995'],[1.8,'#ead7a7']]) {
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(path);
+  for (const [width, color] of [[2.3, '#cdbf91'], [2.1, '#eddbb2']]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
   }
-  let seed = 139;
-  function random() { seed = seed * 16807 % 2147483647; return seed / 2147483647; }
-  for (let i = 0; i < 3500; i++) {
-    const x = (random()*2-1)*HALF, z = (random()*2-1)*HALF;
-    ctx.fillStyle = i % 3 ? 'rgba(65,92,52,.09)' : 'rgba(255,248,201,.4)';
-    ctx.fillRect(x, z, .05 + random()*.13, .055);
+  // A soft patch of worn grass grounds each landmark without mottling the whole meadow.
+  for (const place of places) {
+    ctx.save();
+    ctx.translate(place.x, place.z);
+    ctx.rotate(-place.yaw);
+    ctx.scale(4.8, 2.8);
+    const shade = ctx.createRadialGradient(0, 0, .15, 0, 0, 1);
+    shade.addColorStop(0, 'rgba(125, 139, 87, .26)');
+    shade.addColorStop(1, 'rgba(125, 139, 87, 0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
   }
   return canvas;
 }
@@ -61,7 +73,13 @@ function paintMeadow(places) {
 export function buildWoodland(parent) {
   const places = landmarks.map(place => ({ ...place }));
   // Bake the static props into a handful of meshes. They share the character depth buffer.
+  const tentEnd = new THREE.Shape();
+  tentEnd.moveTo(-.5, 0);
+  tentEnd.lineTo(.5, 0);
+  tentEnd.lineTo(0, 1);
+  tentEnd.closePath();
   const geos = {
+    tentEnd: new THREE.ShapeGeometry(tentEnd),
     box: new THREE.BoxGeometry(1,1,1), barrel: new THREE.CylinderGeometry(.5,.5,1,10),
     hip: new THREE.CylinderGeometry(.38,.50,1,8), cone: new THREE.ConeGeometry(.5,1,7),
     rock: new THREE.IcosahedronGeometry(.5,0), crown: new THREE.IcosahedronGeometry(.5,1),
@@ -109,14 +127,6 @@ export function buildWoodland(parent) {
       part('cone','#81b47b',x,3.32*scale,z,2.05*scale,2.65*scale,2.05*scale,.02,.32);
     }
   }
-  function hedge(x,z,w,angle=0) {
-    solid(x,z,w,1.22,angle);
-    const count=Math.ceil(w/1.2);
-    for (let i=0;i<count;i++) {
-      const offset = w*((i+.5)/count-.5);
-      part('crown',i%2?'#779e59':'#86ae64',x+offset*Math.cos(angle),.86,z-offset*Math.sin(angle),1.9,1.88+(i%2)*.18,1.65,0,angle);
-    }
-  }
   function crate(x,y,z,w=1.15) {
     part('box',honey,x,y+.51,z,w,1.02,1);
     for (const dz of [-.51,.51]) {
@@ -128,22 +138,34 @@ export function buildWoodland(parent) {
     part('barrel',bark,x,y,z,.54,length,.54,0,0,Math.PI/2);
     for (const side of [-1,1]) part('barrel','#e4bd84',x+side*length*.5,y,z,.43,.027,.43,0,0,Math.PI/2);
   }
-  function cover(kind,x,z) {
-    if (kind==='hedge') { hedge(x,z,2.65); return; }
-    solid(x,z,2.6,1.28);
-    if (kind==='logs') {
-      for (const [y,dz] of [[.3,-.35],[.3,.3],[.78,-.25],[.78,.25],[1.23,0]]) log(x,y,z+dz);
-    } else if (kind==='stone') {
-      part('crown','#99a593',x,.68,z,2.9,1.7,1.55);
-      part('rock','#bbbaa2',x-.6,1.21,z,1.65,1.22,1.5);
-    } else {
-      crate(x-.61,0,z); crate(x+.61,0,z); crate(x-.27,1.03,z);
+  function buildCover({ kind, x, z }) {
+    solid(x, z, 2.6, 1.28);
+    switch (kind) {
+      case 'logs':
+        for (const [y, dz] of [[.3,-.35], [.3,.3], [.78,-.25], [.78,.25], [1.23,0]]) {
+          log(x, y, z + dz);
+        }
+        break;
+      case 'stone':
+        part('crown', '#99a593', x, .68, z, 2.9, 1.7, 1.55);
+        break;
+      case 'crates':
+        crate(x - .61, 0, z);
+        crate(x + .61, 0, z);
+        crate(x - .27, 1.03, z);
+        break;
+      case 'hay':
+        part('box', '#d5b16c', x, .57, z, 2.6, 1.14, 1.28);
+        for (const dx of [-.77, .77]) part('box', '#ae8b52', x + dx, .57, z, .09, 1.16, 1.30);
+        break;
+      case 'appleBin':
+        part('box', honey, x, .48, z, 2.6, .96, 1.28);
+        for (const dz of [-.62, .62]) part('box', wood, x, .98, z + dz, 2.68, .13, .1);
+        for (const [dx, dz] of [[-.8, .2], [-.36, -.15], [.1, .14], [.53, -.12], [.89, .16]]) {
+          part('rock', '#ba5142', x + dx, 1.03, z + dz, .38, .39, .38);
+        }
+        break;
     }
-  }
-  function posts(x,z,width,angle=0) {
-    solid(x,z,width,.26,angle);
-    for(const t of [-.5,0,.5]) part('box',wood,x+t*width*Math.cos(angle),.68,z-t*width*Math.sin(angle),.22,1.36,.22,0,angle);
-    for(const y of [.42,.98]) part('box',honey,x,y,z,width,.16,.13,0,angle);
   }
   function roof(paint,w,h,d) {
     for(const side of [-1,1]) part('box',paint,side*w*.25,h,0,w*.55,.18,d,0,0,-side*.38);
@@ -153,6 +175,7 @@ export function buildWoodland(parent) {
     switch(p.id) {
       case 'bench':
         for(const x of [-1.25,1.25]) part('box',wood,x,.43,0,.32,.86,.9);
+        part('box',wood,0,.45,0,2.9,.76,.85);
         part('box',honey,0,.89,0,3.4,.22,1.08);
         for (const x of [-1.3,1.3]) part('box',wood,x,1.26,-.4,.17,1.25,.18);
         part('box',honey,0,1.61,-.4,3.4,.44,.14);
@@ -187,7 +210,8 @@ export function buildWoodland(parent) {
         }
         solid(0,0,3.55,1.85); break;
       case 'orchard':
-        tree(-1.5,-.5,1.18,true); tree(1.7,.55,1,true); tree(-.1,-2.3,.82,true);
+        tree(-1.5, -.5, 1.18, true);
+        tree(1.7, -1.2, .88, true);
         for(const x of [-1.98,-1.37]) part('box',wood,x,1.25,.87,.09,2.6,.09,-.33);
         for(let i=0;i<6;i++) part('box',honey,-1.675,.27+i*.36,1.2-i*.12,.69,.085,.09);
         solid(-1.65,.93,.75,.45); break;
@@ -204,33 +228,28 @@ export function buildWoodland(parent) {
         solid(0,0,2.87,2.87); break;
       case 'cushion':
         for(const side of [-1,1]) part('box',side<0?'#d89c54':'#e9b86c',side*.84,1.09,0,2.82,.15,3,0,0,-side*.91);
+        // The open doorway faces the trail. Both sides of the back canvas can be seen on foot.
+        for (const side of [0, Math.PI]) part('tentEnd', '#ce9758', 0, .12, -1.43, 3.36, 2.08, 1, 0, side);
         part('box','#936044',0,.08,0,3.55,.12,3.1);
         part('crown','#e29a9d',0,.29,.88,1.43,.53,1.29);
         for(const x of [-1.8,1.8]) part('box',wood,x,.28,1.7,.12,.56,.12);
         solid(0,0,3.5,3.05); break;
     }
-    const coverTypes = {bench:['logs','hedge'],well:['stone','hedge'],snack:['crates','hedge'],orchard:['hedge','crates'],mill:['crates','stone'],cushion:['logs','stone']}[p.id];
-    p.hides = p.pockets.map(([x,z],i) => {
-      cover(coverTypes[i], x, z);
-      return placePoint(p,x + (i === 0 ? -.45 : .45), z - 1.13);
-    });
+    buildCover(p.cover);
+    p.hides = [
+      placePoint(p, p.cover.x - .38, p.cover.z - 1.13),
+      placePoint(p, ...p.landmarkHide),
+    ];
   }
-  origin={x:0,z:0,yaw:0};
-  for(const [x,z,w,a] of [[-9,-12,5,.22],[10,-12,4,-.24],[-11,3,4,1.4],[9,4,4.5,1.38],[-6,11,4,.28],[6,13,3.7,-.36]]) hedge(x,z,w,a);
-  for(const [x,z,w,a] of [[-8,-16,5,.42],[8,-18,4,-.42],[21,0,4,1.6],[-21,-1,4,1.48],[7,20,4,-.38],[-8,18,4,.35]]) posts(x,z,w,a);
-  // Keep enough ground clear behind each hiding place to approach it and take a photo.
-  const clearings = places.flatMap(p => p.hides.map(hide => ({
-    x: hide.x - Math.sin(p.yaw) * 2, z: hide.z - Math.cos(p.yaw) * 2,
-  })));
-  // Outer groves frame the walking loop and leave the landmark entrances open.
-  for(let i=0;i<52;i++) {
-    const a=i*2*Math.PI/52, r=24+(i%3)*.72;
-    const x = Math.sin(a) * r, z = Math.cos(a) * r;
-    if (clearings.every(spot => Math.hypot(spot.x - x, spot.z - z) > 3.4)) {
-      tree(x, z, .79 + (i % 5) * .12);
-    }
+
+  // Two small stands on the wooded west side leave the approach to the market and mill open.
+  origin = { x: 0, z: 0, yaw: 0 };
+  for (const [x, z, scale] of [
+    [-24, -16, 1.05], [-22, -19, .81], [-25, -20, .68],
+    [-24, 5, 1.06], [-22, 3, .77],
+  ]) {
+    tree(x, z, scale);
   }
-  for(const [x,z,s] of [[-10,-10,1.1],[10,-6,.9],[9,11,1],[-9,14,1.2],[-7,-15,.93],[9,-17,1.2],[-22,2,.85],[20,-1,1]]) tree(x,z,s);
   for(const {positions,colors} of tiles.values()){
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
