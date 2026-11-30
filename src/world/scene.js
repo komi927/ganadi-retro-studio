@@ -1,8 +1,9 @@
 import { THREE } from '../three.js';
-import { S, WORLD_HALF, clamp } from '../math.js';
+import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
 import { playSfx } from '../audio.js?v=2';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
+import { buildWoodland } from './woodland.js?v=1';
 import { buildPlaza } from './plaza.js?v=10';
 
 export function createWorld(worldScene, charScene, mats) {
@@ -47,19 +48,12 @@ export function createWorld(worldScene, charScene, mats) {
   const worldMeadowGroup = new THREE.Group();
   worldScene.add(worldMeadowGroup);
 
+  const worldPropsGroup = new THREE.Group();
+  charScene.add(worldPropsGroup);
+  const woodland = buildWoodland(worldPropsGroup);
+
   // Sunny Pastel Green Checkerboard Meadow Floor (NearestFilter)
-  const floorCvs = document.createElement('canvas');
-  floorCvs.width = 64;
-  floorCvs.height = 64;
-  const fctx = floorCvs.getContext('2d');
-  fctx.fillStyle = '#bdf0b5';
-  fctx.fillRect(0, 0, 64, 64);
-  fctx.fillStyle = '#a8e4a0';
-  fctx.fillRect(0, 0, 32, 32);
-  fctx.fillRect(32, 32, 32, 32);
-  const floorTex = new THREE.CanvasTexture(floorCvs);
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.repeat.set(7, 7);
+  const floorTex = new THREE.CanvasTexture(woodland.meadow);
   floorTex.minFilter = THREE.NearestFilter;
   floorTex.magFilter = THREE.NearestFilter;
   floorTex.generateMipmaps = false;
@@ -175,9 +169,7 @@ export function createWorld(worldScene, charScene, mats) {
   pedestalTop.position.y = -0.11;
   studioPedestalGroup.add(pedestalTop);
 
-  // ---- INTERACTIVE FOREGROUND PROPS (in charScene -> crisp 1px outline!) ----
-  const worldPropsGroup = new THREE.Group();
-  charScene.add(worldPropsGroup);
+  // ---- INTERACTIVE FOREGROUND PROPS ----
 
   // 1. Low-Poly Bouncy Red-and-White Beach Ball
   const ballGroup = new THREE.Group();
@@ -310,7 +302,7 @@ export function createWorld(worldScene, charScene, mats) {
   }
 
   const { x: benchX, z: benchZ } = plaza.bench.position;
-  const obstacles = [...trees,
+  const obstacles = [...trees, ...woodland.obstacles,
     ...[-1.32, 0, 1.32].map((offset) => ({ x: benchX + offset, z: benchZ, r: .75 })),
     { x: benchX, z: benchZ + 1.2, r: 1.1 },
     { x: plaza.snackTable.position.x, z: plaza.snackTable.position.z, r: .59 },
@@ -414,7 +406,7 @@ export function createWorld(worldScene, charScene, mats) {
   }
 
   return {
-    worldPropsGroup, treeOccluders, plaza, cushionGroup, obstacles,
+    worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles,
     ballState, cushionState, riceState, spawnRiceSparkles, setMode, setEvening, updateProps,
   };
 }

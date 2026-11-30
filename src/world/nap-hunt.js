@@ -1,47 +1,39 @@
 import { THREE } from '../three.js';
-import { RAD, clamp } from '../math.js';
+import { RAD, clamp } from '../math.js?v=3';
 import { playSfx } from '../audio.js?v=2';
+import { movePlayer, resolveGroundContact } from './physics.js?v=3';
 import { createNapAlbum } from '../ui/nap-album.js?v=1';
+import { createWoodlandMap } from '../ui/woodland-map.js?v=1';
 
 export function createNapHunt({ world, graphics, canvas, appState, releaseHeldControls, plazaActors, createActor }) {
-  const { camera } = graphics;
-  const spots = [
-    { id: 'bench', label: 'ベンチ', prop: world.plaza.bench, hide: [.84, 0, .30], photoYaw: 24,
-      clue: '「頭の上で、だれかが腰かける音がするよ」', empty: '木の脚の間を風が通った。ここにはいないみたい。' },
-    { id: 'cushion', label: 'クッション', prop: world.cushionGroup, hide: [.27, 0, -.75], photoYaw: 55,
-      clue: '「ここで跳ねたら、きっと空までぽよーん」', empty: 'ふかふかの向こうは、草がゆれているだけ。' },
-    { id: 'snack', label: 'おやつ台', prop: world.plaza.snackTable, hide: [-.37, 0, -.16], photoYaw: -16,
-      clue: '「すぐ上から、いちごのいいにおいがするよ」', empty: 'お皿にはカップケーキ。台の下はからっぽだ。' },
-  ];
-  const ui = document.getElementById('napHunt');
-  const heading = document.getElementById('napHeading');
-  const message = document.getElementById('napMessage');
-  const choices = document.getElementById('napChoices');
-  const exit = document.getElementById('napExit');
-  const overview = new THREE.Vector3(-1.8, 1.35, -4.45);
-  const focus = new THREE.Vector3();
-  const goal = new THREE.Vector3();
-  const hiding = new THREE.Vector3();
-  const resting = new THREE.Vector3();
-  const album = createNapAlbum(spots, beginRound);
-  let phase = 'idle';
-  let target, inspected, bun, cat, savedOrbit, hiddenActors;
-  let age = 0, bell = 0;
-  let hasPhoto = false;
-  let frameWidth, frameDepth, fittedDistance;
+  const { camera } = graphics, { places } = world.woodland;
+  const ui = document.getElementById('napHunt'), heading = document.getElementById('napHeading');
+  const message = document.getElementById('napMessage'), choices = document.getElementById('napChoices');
+  const exit = document.getElementById('napExit'), mapButton = document.getElementById('napMapOpen');
+  const stick = document.getElementById('joyZone'), pad = stick.parentNode;
+  const map = createWoodlandMap(world.woodland), album = createNapAlbum(places, beginRound);
+  const focus = new THREE.Vector3(), goal = new THREE.Vector3(), desired = new THREE.Vector3();
+  const eye = new THREE.Vector3(), ear = new THREE.Vector3(), direction = new THREE.Vector3();
+  const resting = new THREE.Vector3(), catRest = new THREE.Vector3(), catStart = new THREE.Vector3();
+  const ray = new THREE.Raycaster(), scenery = [], closeMeshes = [];
+  const sample = new THREE.Vector3(), projected = new THREE.Vector3();
+  let walkingObstacles;
+  const movement = new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']);
+  const touch = navigator.maxTouchPoints > 0;
+  const instruction = touch ? '左の肉球で歩く ・ 画面をなぞって見回す' : 'WASD・矢印で歩く ・ ドラッグで見回す';
+  let phase = 'idle', target, hiding, bun, cat, savedOrbit, savedLens, hiddenActors;
+  let age = 0, bell = 0, area, canFind, photoTaken, photoYaw, photoDistance;
 
   function actions(items) {
     const within = choices.contains(document.activeElement);
     choices.replaceChildren();
     for (const [label, click, primary] of items) {
       const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
+      button.type = 'button'; button.textContent = label; button.onclick = click;
       if (primary) button.className = 'primary';
-      button.onclick = click;
       choices.append(button);
     }
-    if (within) (choices.firstElementChild || exit).focus({ preventScroll: true });
+    if (within) choices.firstElementChild?.focus({ preventScroll: true });
   }
 
   function tell(title, text) {
@@ -49,204 +41,263 @@ export function createNapHunt({ world, graphics, canvas, appState, releaseHeldCo
     message.textContent = text;
   }
 
-  function frame(point, width, distance, yaw, pitch) {
-    goal.copy(point);
-    frameWidth = width;
-    frameDepth = distance;
-    fittedDistance = fitDistance();
-    appState.distance = fittedDistance;
-    appState.yawDeg = yaw;
-    appState.pitchDeg = pitch;
+  function setLens(fov, near) {
+    camera.fov = fov; camera.near = near; camera.updateProjectionMatrix();
   }
 
-  function fitDistance() {
-    return Math.max(frameDepth, frameWidth / (2 * Math.tan(camera.fov * RAD / 2) * camera.aspect));
+  function photoFit() {
+    return Math.max(7.25, 4.3 / (2 * Math.tan(camera.fov * RAD / 2) * camera.aspect));
   }
 
   function resize() {
-    if (phase === 'idle') return;
-    const next = fitDistance();
-    appState.distance *= next / fittedDistance;
-    fittedDistance = next;
+    if (phase !== 'join' && phase !== 'photo') return;
+    const next = photoFit();
+    appState.distance *= next / photoDistance;
+    photoDistance = next;
   }
 
-  function survey() {
-    phase = 'search';
-    inspected = null;
-    frame(overview, 8.2, 16.8, 12, 26);
-    tell('ガナディまん、どこいった？', target.clue + '　気になる場所をのぞいてみよう。');
-    actions(spots.map(spot => [spot.label, () => inspect(spot)]));
-  }
-
-  function inspect(spot) {
-    inspected = spot;
-    phase = 'inspect';
-    const point = spot.prop.position.clone();
-    point.y = spot.id === 'bench' ? .63 : .46;
-    frame(point, spot.id === 'bench' ? 4.4 : 3.5, 6.2, 8, 13);
-    tell(spot.label + 'をのぞく', 'ドラッグで裏側も見られるよ。白い耳を見つけたらタップ。');
-    actions([['鈴を鳴らす', ring, true], ['ほかの場所へ', survey]]);
+  function searchActions(visible) {
+    canFind = visible;
+    actions(visible ? [['見つけた！', found, true], ['鈴を鳴らす', ring]] : [['鈴を鳴らす', ring]]);
   }
 
   function ring() {
+    if (phase !== 'search') return;
     playSfx('bell');
-    if (inspected === target) {
-      bell = 1.3;
-      tell('……ぴょこっ！', '白い耳が動いた。そっと呼んでみよう。');
-      actions([['出ておいで', found, true], ['ほかの場所へ', survey]]);
-    } else {
-      tell(inspected.label + 'からは返事がない', inspected.empty);
-      actions([['ほかの場所へ', survey, true]]);
+    bell = 4.5;
+    const d = cat.pos.distanceTo(hiding);
+    const reply = d < 4 ? 'すぐそばで、葉っぱがかさっと動いた。'
+      : d < 10 ? '近くで小さな返事。物陰をぐるっと回ってみよう。'
+      : '遠くから声がする。「' + target.clue + '」';
+    tell(area, reply);
+  }
+
+  function currentArea() {
+    let name = '中央広場', nearest = 8.5;
+    for (const p of places) {
+      const d = Math.hypot(cat.pos.x-p.x, cat.pos.z-p.z);
+      if (d < nearest) { nearest = d; name = p.name; }
     }
+    return name;
   }
 
   function beginRound() {
-    const others = spots.filter(spot => spot !== target);
-    target = others[Math.floor(Math.random() * others.length)];
-    hiding.fromArray(target.hide).add(target.prop.position);
-    const yaw = target.photoYaw * RAD;
-    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    resting.copy(target.prop.position);
-    resting.z += 2.15;
-    if (target.id === 'bench') resting.x -= 2.8;
-    resting.addScaledVector(side, -.765);
-    cat.pos.copy(resting).addScaledVector(side, 1.53);
-    cat.yaw = yaw - .22;
-    cat.setEmote('loaf');
-    cat.setVisible(false);
-    bun.setEmote('bun');
-    bun.yaw = Math.PI * .86;
+    releaseHeldControls();
+    const others = places.filter(p => p !== target);
+    target = others[Math.floor(Math.random()*others.length)];
+    hiding = target.hides[Math.floor(Math.random()*target.hides.length)];
+    phase = 'search'; age = bell = 0; photoTaken = false; closeMeshes.length = 0;
+    ui.classList.add('exploring'); mapButton.hidden = false;
+    ui.append(stick);
+    cat.setVisible(true); cat.setEmote('normal'); cat.root.scale.setScalar(.85);
+    cat.pos.set(1.8,0,3.7); cat.vel.set(0,0,0); cat.yaw = .62*Math.PI;
+    cat.updateAnimation(0,0,false,false);
+    bun.setEmote('bun'); bun.pos.copy(hiding); bun.root.scale.setScalar(.52);
+    bun.yaw = target.yaw + Math.PI; bun.setVisible(false);
+    setLens(49,.18);
+    appState.yawDeg = -65; appState.pitchDeg = 18; appState.distance = 7.3;
+    focus.copy(cat.pos); focus.y = 1.02;
+    area = currentArea();
+    tell('ガナディまん、どこいった？', instruction + '。迷ったら鈴をどうぞ。');
+    searchActions(false);
+  }
+
+  function obstruction(start, end) {
+    direction.subVectors(end,start);
+    const length = direction.length();
+    if (length < .01) return length;
+    ray.set(start,direction.multiplyScalar(1/length));
+    ray.near = .02; ray.far = length;
+    return ray.intersectObjects(scenery,false)[0]?.distance ?? length;
+  }
+
+  function clearLine(start,end) {
+    return obstruction(start,end) >= start.distanceTo(end) - .02;
+  }
+
+  function hitsBun(pointer) {
+    const hit = pointer.intersectObjects(closeMeshes, false)[0];
+    return hit?.object.parent === bun.bunGroup;
+  }
+
+  function inView(yaw) {
+    // Check the middle and both ears. The seeker can itself be in front of the bun.
+    closeMeshes.length = 0;
+    closeMeshes.push(...scenery);
+    for (const actor of [cat, bun]) {
+      actor.root.updateMatrixWorld(true);
+      actor.root.traverseVisible(node => { if (node.isMesh) closeMeshes.push(node); });
+    }
+    for (const offset of [0, -.3, .3]) {
+      sample.copy(bun.pos);
+      sample.x += offset * Math.cos(yaw);
+      sample.z -= offset * Math.sin(yaw);
+      sample.y += .46;
+      projected.copy(sample).project(camera);
+      if (Math.abs(projected.x) > .93 || Math.abs(projected.y) > .85 || Math.abs(projected.z) > 1) continue;
+      ray.setFromCamera(projected, camera);
+      ray.far = camera.position.distanceTo(sample) + .8;
+      if (hitsBun(ray)) return true;
+    }
+    return false;
+  }
+
+  function search(dt) {
+    const { sprinting } = movePlayer(cat,appState,dt);
+    resolveGroundContact(cat.pos,walkingObstacles,.46);
+    cat.updateAnimation(dt,Math.hypot(cat.vel.x,cat.vel.z),sprinting,false);
+    cat.shadowMesh.scale.multiplyScalar(cat.root.scale.x);
+    appState.pitchDeg = clamp(appState.pitchDeg,9,34);
+    appState.distance = clamp(appState.distance,4.7,8.8);
+    const yaw = appState.yawDeg*RAD, pitch = appState.pitchDeg*RAD;
+    goal.copy(cat.pos); goal.y = 1.06;
+    // Look slightly ahead, keeping both the seeker and the path in the frame.
+    goal.x += .5 * Math.cos(yaw) - .6 * Math.sin(yaw);
+    goal.z -= .5 * Math.sin(yaw) + .6 * Math.cos(yaw);
+    focus.lerp(goal,1-Math.exp(-dt*16));
+    desired.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
+      .multiplyScalar(appState.distance).add(focus);
+    const free = obstruction(focus,desired);
+    camera.position.copy(focus).lerp(desired,clamp((free-.22)/appState.distance,.08,1));
+    camera.lookAt(focus); camera.updateMatrixWorld();
+
+    const oldArea = area;
+    area = currentArea();
+    const previousBell = bell;
+    bell = Math.max(0,bell-dt);
+    const distance = cat.pos.distanceTo(hiding);
+    eye.copy(cat.pos); eye.y += 1.0;
+    ear.copy(hiding); ear.y += .53;
+    const visible = distance < 8 && clearLine(eye,ear);
+    bun.setVisible(visible);
     bun.pos.copy(hiding);
-    bun.root.scale.setScalar(.43);
-    age = bell = 0;
-    hasPhoto = false;
-    survey();
-    focus.copy(goal);
+    if (visible) {
+      if (bell > 3.4) bun.pos.y += .11*Math.abs(Math.sin((4.5-bell)*8));
+      bun.updateAnimation(dt,0,false,false);
+      bun.shadowMesh.scale.multiplyScalar(bun.root.scale.x);
+    }
+    const nearby = visible && distance < 2.9;
+    const reachable = nearby && inView(yaw);
+    if (!nearby) closeMeshes.length = 0;
+    if (reachable !== canFind) searchActions(reachable);
+    if (reachable && !bell) {
+      if (heading.textContent !== 'あっ、白い耳！') tell('あっ、白い耳！','耳をタップするか、「見つけた！」で声をかけよう。');
+    } else if (!bell && (oldArea !== area || previousBell > 0 || heading.textContent === 'あっ、白い耳！')) {
+      tell(area,instruction);
+    }
   }
 
   function found() {
-    if (phase !== 'inspect' || inspected !== target) return;
-    phase = 'join';
-    age = bell = 0;
+    if (phase !== 'search') return;
+    phase = 'join'; age = bell = 0;
+    releaseHeldControls(); pad.prepend(stick);
+    ui.classList.remove('exploring'); mapButton.hidden = true;
     playSfx('spawn');
-    cat.setVisible(true);
-    cat.root.scale.setScalar(.86);
-    const center = resting.clone().lerp(cat.pos, .5);
-    center.y = .65;
-    frame(center, 4.3, 6.9, target.photoYaw, 14);
-    tell('みつけた！', 'ガナディまんが、日なたのゴニャニのところへ……');
+    // Sit down together on the side where the player actually found the bun.
+    catStart.copy(cat.pos);
+    const backX = -Math.sin(target.yaw), backZ = -Math.cos(target.yaw);
+    photoYaw = target.yaw + Math.PI;
+    goal.copy(hiding); goal.x += backX * 1.65; goal.z += backZ * 1.65;
+    const side = direction.set(Math.cos(photoYaw),0,-Math.sin(photoYaw));
+    resting.copy(goal).addScaledVector(side,-.8); catRest.copy(goal).addScaledVector(side,.8);
+    resolveGroundContact(resting, world.obstacles,.48); resolveGroundContact(catRest, world.obstacles,.48);
+    goal.lerpVectors(resting,catRest,.5); goal.y = .64;
+    setLens(32,.18); photoDistance = photoFit();
+    appState.distance = photoDistance; appState.pitchDeg = 15; appState.yawDeg = photoYaw/RAD;
+    tell('みつけた！','ガナディまんがゴニャニの隣まで跳んできた。');
     actions([]);
   }
 
   function pose() {
-    phase = 'photo';
-    cat.setEmote('sleep');
-    tell('二匹そろって、うとうと', 'ドラッグで好きな角度に合わせて、シャッターをどうぞ。');
-    actions([['↶ 左へ', () => { appState.yawDeg -= 18; }], ['写真を撮る', capture, true],
-      ['右へ ↷', () => { appState.yawDeg += 18; }]]);
+    phase = 'photo'; cat.setEmote('sleep');
+    tell('二匹そろって、うとうと','好きな角度から、おひるね前の一枚をどうぞ。');
+    actions([['↶ 左へ',()=>{appState.yawDeg-=18;}],['写真を撮る',capture,true],['右へ ↷',()=>{appState.yawDeg+=18;}]]);
   }
 
   function capture() {
     if (phase !== 'photo' || album.isOpen) return;
     try {
       if (graphics.isContextLost()) throw new Error('WebGL context lost');
-      graphics.render();
-      album.capture(canvas, target.id);
-      hasPhoto = true;
-      releaseHeldControls();
-      playSfx('emote');
-    } catch {
-      tell('写真を撮れませんでした', '二匹が画面に映ったら、もう一度シャッターを押してください。');
-    }
+      graphics.render(); album.capture(canvas,target.id);
+      photoTaken = true; releaseHeldControls(); playSfx('emote');
+    } catch { tell('写真を撮れませんでした','二匹が映ったら、もう一度シャッターを押してください。'); }
   }
 
   function start() {
     if (phase !== 'idle' || appState.mode !== 'world') return;
-    releaseHeldControls();
-    savedOrbit = { yawDeg: appState.yawDeg, pitchDeg: appState.pitchDeg, distance: appState.distance,
-      autoRotate: appState.autoRotate, targetYawDeg: appState.targetYawDeg, targetPitchDeg: appState.targetPitchDeg };
-    hiddenActors = plazaActors();
-    for (const actor of hiddenActors) actor.setVisible(false);
-    bun = createActor('ganadi');
-    cat = createActor('gonyani');
+    savedOrbit = { yawDeg:appState.yawDeg, pitchDeg:appState.pitchDeg, distance:appState.distance,
+      autoRotate:appState.autoRotate, targetYawDeg:appState.targetYawDeg, targetPitchDeg:appState.targetPitchDeg };
+    savedLens = [camera.fov,camera.near];
+    hiddenActors = plazaActors(); hiddenActors.forEach(a => a.setVisible(false));
+    bun = createActor('ganadi'); cat = createActor('gonyani');
     bun.evening = cat.evening = appState.evening;
-    document.body.classList.add('nap-playing');
-    ui.hidden = false;
-    graphics.resize();
-    beginRound();
-    exit.focus({ preventScroll: true });
+    // The central toys are stationary while the plaza simulation is paused.
+    walkingObstacles = world.obstacles.concat([world.cushionState, world.ballState, world.riceState]
+      .map(({ pos, radius }) => ({ x: pos.x, z: pos.z, r: radius })));
+    scenery.length = 0;
+    for (const group of [world.worldPropsGroup,world.treeOccluders]) {
+      group.traverseVisible(n => { if (n.isMesh) scenery.push(n); });
+    }
+    document.body.classList.add('nap-playing'); ui.hidden = false;
+    graphics.resize(); beginRound(); exit.focus({preventScroll:true});
   }
 
   function stop() {
     if (phase === 'idle') return;
-    releaseHeldControls();
-    phase = 'idle';
-    for (const actor of [bun, cat]) actor.dispose(graphics.worldScene, graphics.charScene);
+    releaseHeldControls(); phase = 'idle'; pad.prepend(stick);
+    for (const actor of [bun,cat]) actor.dispose(graphics.worldScene,graphics.charScene);
     bun = cat = null;
-    for (const actor of hiddenActors) actor.setVisible(true);
-    Object.assign(appState, savedOrbit);
-    document.body.classList.remove('nap-playing');
-    ui.hidden = true;
-    graphics.resize();
-    document.getElementById('btnPlazaMenu').focus({ preventScroll: true });
+    hiddenActors.forEach(a => a.setVisible(true));
+    Object.assign(appState,savedOrbit); setLens(...savedLens);
+    document.body.classList.remove('nap-playing'); ui.hidden = true;
+    graphics.resize(); document.getElementById('btnPlazaMenu').focus({preventScroll:true});
   }
 
   function update(dt) {
+    if (album.isOpen || map.isOpen) return;
     age += dt;
-    bell = Math.max(0, bell - dt);
-    if (phase === 'search' || phase === 'inspect') {
-      bun.pos.copy(hiding);
-      bun.yaw = Math.PI * .86 + .18 * Math.sin(age * 3.2);
-      if (bell > 0) bun.pos.y += .18 * Math.abs(Math.sin(bell * Math.PI * 2));
-    } else if (phase === 'join') {
-      const t = clamp(age / 2.1, 0, 1);
-      bun.pos.lerpVectors(hiding, resting, THREE.MathUtils.smoothstep(t, 0, 1));
-      bun.pos.y += .32 * Math.abs(Math.sin(t * Math.PI * 3));
-      bun.root.scale.setScalar(.43 + .38 * t);
-      bun.yaw = THREE.MathUtils.lerp(Math.PI * .86, target.photoYaw * RAD + .12, t);
-      if (t === 1) pose();
+    if (phase === 'search') { search(dt); return; }
+    if (phase === 'join') {
+      const t = clamp(age/1.45,0,1), mix = THREE.MathUtils.smoothstep(t,0,1);
+      bun.pos.lerpVectors(hiding,resting,mix); bun.pos.y += .3*Math.abs(Math.sin(t*Math.PI*3));
+      bun.root.scale.setScalar(.52+.29*t); cat.pos.lerpVectors(catStart,catRest,mix);
+      bun.yaw = photoYaw + .12; cat.yaw = photoYaw - .22;
+      if (t===1) pose();
     }
-    bun.updateAnimation(dt, 0, false, false);
-    bun.shadowMesh.scale.multiplyScalar(bun.root.scale.x);
-    if (cat.root.visible) {
-      cat.updateAnimation(dt, 0, false, false);
-      cat.shadowMesh.scale.multiplyScalar(cat.root.scale.x);
-    }
-    focus.lerp(goal, 1 - Math.exp(-dt * 6));
-    const yaw = appState.yawDeg * RAD, pitch = appState.pitchDeg * RAD;
-    const horizontal = appState.distance * Math.cos(pitch);
-    camera.position.set(focus.x + Math.sin(yaw) * horizontal, focus.y + appState.distance * Math.sin(pitch),
-      focus.z + Math.cos(yaw) * horizontal);
-    camera.lookAt(focus);
-    camera.updateMatrixWorld();
+    bun.updateAnimation(dt,0,false,false); cat.updateAnimation(dt,phase==='join'?1.5:0,false,false);
+    for(const actor of [bun,cat]) actor.shadowMesh.scale.multiplyScalar(actor.root.scale.x);
+    focus.lerp(goal,1-Math.exp(-dt*8));
+    const yaw=appState.yawDeg*RAD, pitch=appState.pitchDeg*RAD;
+    desired.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
+      .multiplyScalar(appState.distance).add(focus);
+    camera.position.copy(focus).lerp(desired,clamp((obstruction(focus,desired)-.15)/appState.distance,.1,1));
+    camera.lookAt(focus); camera.updateMatrixWorld();
   }
 
-  function tap(ray) {
-    if (phase !== 'search' && phase !== 'inspect') return;
-    // Resolve the nearest visible surface so tapping a bench cannot find a bun through it.
-    const meshes = [];
-    for (const group of [world.worldPropsGroup, world.treeOccluders, bun.root]) {
-      group.traverseVisible(node => { if (node.isMesh) meshes.push(node); });
-    }
-    const [hit] = ray.intersectObjects(meshes, false);
-    for (let node = hit?.object; node; node = node.parent) {
-      if (node === bun.root) {
-        if (phase === 'search') inspect(target);
-        if (inspected === target) found();
-        return;
-      }
-      const spot = spots.find(place => place.prop === node);
-      if (spot && phase === 'search') { inspect(spot); return; }
-    }
+  function tap(pointer) {
+    if (phase === 'search' && closeMeshes.length && hitsBun(pointer)) found();
   }
 
+  function openMap() {
+    if (phase !== 'search' || map.isOpen) return;
+    releaseHeldControls(); map.open(cat.pos,area,appState.yawDeg*RAD);
+  }
+  mapButton.onclick = openMap;
   exit.onclick = stop;
-  document.getElementById('napAlbumOpen').onclick = () => album.open(hasPhoto);
-  function handleKey(event) {
-    if (album.isOpen) return true;
-    if (event.key === 'Escape') stop();
-    if (event.code === 'KeyP' && !event.repeat) capture();
+  document.getElementById('napAlbumOpen').onclick = () => { releaseHeldControls(); album.open(photoTaken); };
+  function handleKey(e) {
+    if (map.isOpen || album.isOpen) return true;
+    if (phase==='search' && movement.has(e.code)) {
+      e.preventDefault(); appState.keys[e.code] = true;
+    } else if (!e.repeat) {
+      if (e.key==='Escape') stop();
+      if (e.code==='KeyP') capture();
+      if (e.code==='KeyM') openMap();
+      if (e.code==='KeyE' && phase==='search') canFind ? found() : ring();
+      if (e.code==='KeyQ') appState.yawDeg -= 20;
+      if (e.code==='KeyR') appState.yawDeg += 20;
+    }
     return true;
   }
-  return { start, update, resize, tap, handleKey, get active() { return phase !== 'idle'; } };
+  return {start,update,resize,tap,handleKey,get active(){return phase!=='idle';}};
 }
