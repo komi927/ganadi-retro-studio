@@ -6,12 +6,12 @@ import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=
 import { StudioCharacter } from './characters/character.js?v=14';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=10';
-import { createWorld } from './world/scene.js?v=12';
+import { createWorld } from './world/scene.js?v=13';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=2';
+import { createNapHunt } from './world/nap-hunt.js?v=3';
 import { createFootprints } from './world/footprints.js?v=10';
 import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=3';
 import { createTransparentPng } from './export/png.js';

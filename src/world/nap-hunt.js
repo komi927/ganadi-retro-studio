@@ -90,12 +90,15 @@ export function createNapHunt({ world, graphics, canvas, appState, releaseHeldCo
     ui.classList.add('exploring'); mapButton.hidden = false;
     ui.append(stick);
     cat.setVisible(true); cat.setEmote('normal'); cat.root.scale.setScalar(.85);
-    cat.pos.set(1.8,0,3.7); cat.vel.set(0,0,0); cat.yaw = .62*Math.PI;
+    cat.pos.set(1.8,0,3.7); cat.vel.set(0,0,0);
+    // The stall's striped awning marks the first fork from the plaza.
+    appState.yawDeg = -48;
+    cat.yaw = Math.PI + appState.yawDeg * RAD;
     cat.updateAnimation(0,0,false,false);
     bun.setEmote('bun'); bun.pos.copy(hiding); bun.root.scale.setScalar(.52);
     bun.yaw = target.yaw + Math.PI; bun.setVisible(false);
     setLens(49,.18);
-    appState.yawDeg = -65; appState.pitchDeg = 18; appState.distance = 7.3;
+    appState.pitchDeg = 18; appState.distance = 7.3;
     focus.copy(cat.pos); focus.y = 1.02;
     area = currentArea();
     tell('ガナディまん、どこいった？', instruction + '。迷ったら鈴をどうぞ。');
