@@ -6,7 +6,7 @@ import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=
 import { StudioCharacter } from './characters/character.js?v=14';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=10';
-import { createWorld } from './world/scene.js?v=13';
+import { createWorld } from './world/scene.js?v=14';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
