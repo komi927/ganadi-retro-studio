@@ -1,11 +1,11 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=2';
-import { movePlayer, resolveGroundContact } from './physics.js?v=3';
-import { createNapAlbum } from '../ui/nap-album.js?v=1';
+import { playSfx } from '../audio.js?v=3';
+import { movePlayer, resolveGroundContact } from './physics.js?v=4';
+import { createNapAlbum } from '../ui/nap-album.js?v=2';
 import { createWoodlandMap } from '../ui/woodland-map.js?v=1';
 
-export function createNapHunt({ world, graphics, canvas, appState, releaseHeldControls, plazaActors, createActor }) {
+export function createNapHunt({ world, graphics, canvas, appState, footprints, releaseHeldControls, plazaActors, createActor }) {
   const { camera } = graphics, { places } = world.woodland;
   const ui = document.getElementById('napHunt'), heading = document.getElementById('napHeading');
   const message = document.getElementById('napMessage'), choices = document.getElementById('napChoices');
@@ -146,9 +146,11 @@ export function createNapHunt({ world, graphics, canvas, appState, releaseHeldCo
   }
 
   function search(dt) {
-    const { sprinting } = movePlayer(cat,appState,dt);
+    const { moving, sprinting } = movePlayer(cat,appState,dt);
     resolveGroundContact(cat.pos,walkingObstacles,.46);
     cat.updateAnimation(dt,Math.hypot(cat.vel.x,cat.vel.z),sprinting,false);
+    // The seeker leaves fresh paw prints, as on the plaza.
+    footprints.step(cat, moving);
     cat.shadowMesh.scale.multiplyScalar(cat.root.scale.x);
     appState.pitchDeg = clamp(appState.pitchDeg,9,34);
     appState.distance = clamp(appState.distance,4.7,8.8);
@@ -234,6 +236,8 @@ export function createNapHunt({ world, graphics, canvas, appState, releaseHeldCo
     hiddenActors = plazaActors(); hiddenActors.forEach(a => a.setVisible(false));
     bun = createActor('ganadi'); cat = createActor('gonyani');
     bun.evening = cat.evening = appState.evening;
+    bun.snow = cat.snow = appState.snow;
+    footprints.clear();
     // The central toys are stationary while the plaza simulation is paused.
     walkingObstacles = world.obstacles.concat([world.cushionState, world.ballState, world.riceState]
       .map(({ pos, radius }) => ({ x: pos.x, z: pos.z, r: radius })));
@@ -258,6 +262,7 @@ export function createNapHunt({ world, graphics, canvas, appState, releaseHeldCo
 
   function update(dt) {
     if (album.isOpen || map.isOpen) return;
+    footprints.update(dt);
     age += dt;
     if (phase === 'search') { search(dt); return; }
     if (phase === 'join') {

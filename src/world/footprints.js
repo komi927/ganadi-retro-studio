@@ -1,7 +1,11 @@
 import { THREE } from '../three.js';
 
-const PRINTS = 32;
-const LIFETIME = 3.1;
+const PRINTS = 40;
+// 雪の上では足跡が青く深く残り、消えるまで長くかかる。
+const GROUND = {
+  grass: { color: 0x45694f, opacity: .42, lifetime: 3.1 },
+  snow: { color: 0x7a8db3, opacity: .58, lifetime: 7.5 },
+};
 
 function pawTexture(isCat) {
   const canvas = document.createElement('canvas');
@@ -31,14 +35,15 @@ export function createFootprints(worldScene) {
   const geometry = new THREE.PlaneGeometry(.36, .40).rotateX(-Math.PI / 2);
   const textures = [pawTexture(false), pawTexture(true)];
   const pool = Array.from({ length: PRINTS }, () => {
-    const material = new THREE.MeshBasicMaterial({ map: textures[0], color: 0x45694f, transparent: true, depthWrite: false });
+    const material = new THREE.MeshBasicMaterial({ map: textures[0], color: GROUND.grass.color, transparent: true, depthWrite: false });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.visible = false;
     group.add(mesh);
-    return { mesh, age: LIFETIME };
+    return { mesh, age: 0 };
   });
   const trails = new WeakMap();
   let next = 0;
+  let ground = GROUND.grass;
 
   function step(actor, walking) {
     if (!actor) return;
@@ -68,7 +73,8 @@ export function createFootprints(worldScene) {
     print.mesh.rotation.y = Math.atan2(dx, dz) + Math.PI;
     print.mesh.scale.setScalar(actor.isGonyani ? .76 : 1);
     print.mesh.material.map = textures[Number(actor.isGonyani)];
-    print.mesh.material.opacity = .42;
+    print.mesh.material.opacity = ground.opacity;
+    print.mesh.scale.multiplyScalar(actor.root.scale.x);
     print.mesh.visible = true;
   }
 
@@ -76,10 +82,19 @@ export function createFootprints(worldScene) {
     for (const print of pool) {
       if (!print.mesh.visible) continue;
       print.age += dt;
-      print.mesh.visible = print.age < LIFETIME;
-      print.mesh.material.opacity = .42 * (1 - THREE.MathUtils.smoothstep(print.age, .58, LIFETIME));
+      print.mesh.visible = print.age < ground.lifetime;
+      print.mesh.material.opacity = ground.opacity * (1 - THREE.MathUtils.smoothstep(print.age, .58, ground.lifetime));
     }
   }
 
-  return { step, update, setVisible(visible) { group.visible = visible; } };
+  function clear() {
+    for (const print of pool) print.mesh.visible = false;
+  }
+
+  function setSnow(snow) {
+    ground = snow ? GROUND.snow : GROUND.grass;
+    for (const print of pool) print.mesh.material.color.setHex(ground.color);
+  }
+
+  return { step, update, clear, setSnow, setVisible(visible) { group.visible = visible; } };
 }

@@ -13,9 +13,11 @@ body.nap-playing :is(#hudChrome, #btnToggleHud, #speechBubble, #plazaBubble, #se
 }
 .nap-bar h1 {
   margin: 0; padding: 7px 13px; font-size: clamp(13px, 2vw, 17px); border-radius: 14px;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .nap-bar h1 span { color: #a76129; }
-.nap-bar > div { display: flex; gap: 2px; padding: 2px; border-radius: 14px; pointer-events: auto; }
+.nap-bar > div { display: flex; flex-shrink: 0; gap: 2px; padding: 2px; border-radius: 14px; pointer-events: auto; }
+.nap-bar button { white-space: nowrap; }
 .nap-bar button, .nap-actions button, #napAlbum header button {
   cursor: pointer; border-radius: 10px; min-height: 38px; padding: 5px 12px; font-size: 13px; font-weight: 800;
 }
@@ -93,4 +95,9 @@ body.nap-playing :is(#hudChrome, #btnToggleHud, #speechBubble, #plazaBubble, #se
   .nap-bar { padding-inline: 6px; }
   .nap-bar button { padding-inline: 6px; }
   .nap-bar h1 { padding-inline: 6px; }
+}
+@media (max-width: 360px) {
+  .nap-bar { gap: 4px; }
+  .nap-bar h1 { font-size: 12px; padding-inline: 7px; }
+  .nap-bar button { font-size: 12px; padding-inline: 5px; }
 }

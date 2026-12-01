@@ -22,7 +22,13 @@ export function placePoint(place, x, z) {
   return new THREE.Vector3(place.x + c*x + s*z, 0, place.z - s*x + c*z);
 }
 
-function paintMeadow(places) {
+// Snow keeps the original checker so the plaza still reads as the same lawn.
+const MEADOW = {
+  grass: { light: '#bdf0b5', dark: '#a8e4a0', edge: '#cdbf91', path: '#eddbb2', worn: '125, 139, 87' },
+  snow: { light: '#eaf0f7', dark: '#dce5f0', edge: '#bdb6ab', path: '#d6d0c6', worn: '112, 130, 160' },
+};
+
+function paintMeadow(places, palette) {
   // The original 21-unit lawn repeated a two-square tile seven times.
   const squareSize = 1.5;
   const canvas = document.createElement('canvas');
@@ -30,9 +36,9 @@ function paintMeadow(places) {
   const ctx = canvas.getContext('2d'), unit = canvas.width / (2 * HALF);
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(unit, unit);
-  ctx.fillStyle = '#bdf0b5';
+  ctx.fillStyle = palette.light;
   ctx.fillRect(-HALF, -HALF, 2 * HALF, 2 * HALF);
-  ctx.fillStyle = '#a8e4a0';
+  ctx.fillStyle = palette.dark;
   const reach = Math.ceil(HALF / squareSize);
   for (let row = -reach; row < reach; row++) {
     for (let col = -reach; col < reach; col++) {
@@ -54,7 +60,7 @@ function paintMeadow(places) {
     path.quadraticCurveTo(ring[i].x*.65 + 1.8, ring[i].z*.34, ring[i].x, ring[i].z);
   }
   ctx.lineCap = ctx.lineJoin = 'round';
-  for (const [width, color] of [[2.3, '#cdbf91'], [2.1, '#eddbb2']]) {
+  for (const [width, color] of [[2.3, palette.edge], [2.1, palette.path]]) {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.stroke(path);
@@ -66,8 +72,8 @@ function paintMeadow(places) {
     ctx.rotate(-place.yaw);
     ctx.scale(4.8, 2.8);
     const shade = ctx.createRadialGradient(0, 0, .15, 0, 0, 1);
-    shade.addColorStop(0, 'rgba(125, 139, 87, .26)');
-    shade.addColorStop(1, 'rgba(125, 139, 87, 0)');
+    shade.addColorStop(0, `rgba(${palette.worn}, .26)`);
+    shade.addColorStop(1, `rgba(${palette.worn}, 0)`);
     ctx.fillStyle = shade;
     ctx.fillRect(-1, -1, 2, 2);
     ctx.restore();
@@ -94,8 +100,13 @@ export function buildWoodland(parent) {
   const matrix = new THREE.Matrix4(), normalMatrix = new THREE.Matrix3(), rot = new THREE.Quaternion();
   const point = new THREE.Vector3(), norm = new THREE.Vector3(), color = new THREE.Color();
   const light = new THREE.Vector3(-.45,.85,.35).normalize();
+  const snowWhite = new THREE.Color('#f4f7fb'), snowy = new THREE.Color();
   const tiles = new Map(), obstacles = [], meshes = [];
   let origin = { x:0, z:0, yaw:0 };
+  // Upward faces gather snow. Roofs keep some of their colour, and nothing settles under them.
+  let snowiness = 1, bucket = null;
+  const rotor = { positions:[], colors:[], snowColors:[] };
+  let millHub = new THREE.Vector3(), millYaw = 0;
   function solid(x,z,w,d,angle=0) {
     const loc = placePoint(origin,x,z), yaw = origin.yaw + angle;
     obstacles.push({ x:loc.x, z:loc.z, hw:w/2, hd:d/2, c:Math.cos(yaw), s:Math.sin(yaw) });
@@ -107,8 +118,8 @@ export function buildWoodland(parent) {
     matrix.compose(loc,rot,point.set(w,h,d));
     normalMatrix.getNormalMatrix(matrix);
     const key = Math.floor(loc.x/9)+','+Math.floor(loc.z/9);
-    if (!tiles.has(key)) tiles.set(key,{ positions:[], colors:[] });
-    const data = tiles.get(key), g = geos[type].attributes;
+    if (!bucket && !tiles.has(key)) tiles.set(key,{ positions:[], colors:[], snowColors:[] });
+    const data = bucket || tiles.get(key), g = geos[type].attributes;
     color.set(paint);
     for (let i=0; i<g.position.count; i++) {
       point.fromBufferAttribute(g.position,i).applyMatrix4(matrix);
@@ -116,7 +127,15 @@ export function buildWoodland(parent) {
       const shade = .78 + .22*Math.max(-.6, norm.dot(light));
       data.positions.push(point.x,point.y,point.z);
       data.colors.push(color.r*shade,color.g*shade,color.b*shade);
+      const cover = snowiness * THREE.MathUtils.smoothstep(norm.y, .18, .6);
+      snowy.copy(color).lerp(snowWhite, cover).multiplyScalar(shade + (1 - shade) * cover * .55);
+      data.snowColors.push(snowy.r,snowy.g,snowy.b);
     }
+  }
+  function sheltered(amount, build) {
+    snowiness = amount;
+    build();
+    snowiness = 1;
   }
   const wood='#9b6543', honey='#d9a569', bark='#825739', leaf='#59945f', cream='#fff0c6';
   function tree(x,z,scale=1,fruit=false) {
@@ -189,30 +208,37 @@ export function buildWoodland(parent) {
         break;
       case 'well':
         // Stone ring with an open, dark-water center.
-        part('barrel','#537c83',0,.45,0,1.95,.08,1.95);
-        for (let i=0;i<10;i++) {
-          const a=i*Math.PI/5;
-          part('box',i%2?'#abae9d':'#c1c4aa',Math.sin(a)*1.03,.62,Math.cos(a)*1.03,.71,1.24,.32,0,a);
-        }
+        sheltered(0, () => {
+          part('barrel','#537c83',0,.45,0,1.95,.08,1.95);
+          for (let i=0;i<10;i++) {
+            const a=i*Math.PI/5;
+            part('box',i%2?'#abae9d':'#c1c4aa',Math.sin(a)*1.03,.62,Math.cos(a)*1.03,.71,1.24,.32,0,a);
+          }
+          part('barrel',wood,0,2.45,0,.24,2.8,.24,0,0,Math.PI/2);
+          part('box',bark,.16,1.9,0,.045,1,.045);
+          part('hip',honey,.16,1.35,0,.48,.48,.48);
+        });
         for(const x of [-1.22,1.22]) part('box',wood,x,1.67,0,.24,3.34,.24);
-        roof('#7999ac',3.4,3.32,2.8);
-        part('barrel',wood,0,2.45,0,.24,2.8,.24,0,0,Math.PI/2);
-        part('box',bark,.16,1.9,0,.045,1,.045);
-        part('hip',honey,.16,1.35,0,.48,.48,.48);
+        sheltered(.6, () => roof('#7999ac',3.4,3.32,2.8));
         solid(0,0,2.6,2.55); break;
       case 'snack':
-        part('box',wood,0,.68,0,3.35,1.36,1.68);
-        part('box',cream,0,1.4,0,3.62,.13,1.88);
+        sheltered(0, () => {
+          part('box',wood,0,.68,0,3.35,1.36,1.68);
+          part('box',cream,0,1.4,0,3.62,.13,1.88);
+          for (const x of [-1,-.45,.12,.77]) {
+            part('barrel','#ae4f56',x,1.68,.14,.4,.42,.4);
+            part('barrel',cream,x,1.92,.14,.45,.1,.45);
+          }
+        });
         for(const x of [-1.51,1.51]) part('box',wood,x,1.64,-.46,.14,3.28,.14);
-        for(let i=0;i<7;i++) {
-          const x=(i-3)*.55, paint=i%2?cream:'#cf695b';
-          part('box',paint,x,2.93,0,.56,.13,2.65,.17);
-          part('box',paint,x,2.53,1.26,.56,.4,.11);
-        }
-        for (const x of [-1,-.45,.12,.77]) {
-          part('barrel','#ae4f56',x,1.68,.14,.4,.42,.4);
-          part('barrel',cream,x,1.92,.14,.45,.1,.45);
-        }
+        // A light dusting keeps the striped awning recognisable from the plaza.
+        sheltered(.45, () => {
+          for(let i=0;i<7;i++) {
+            const x=(i-3)*.55, paint=i%2?cream:'#cf695b';
+            part('box',paint,x,2.93,0,.56,.13,2.65,.17);
+            part('box',paint,x,2.53,1.26,.56,.4,.11);
+          }
+        });
         solid(0,0,3.55,1.85); break;
       case 'orchard':
         tree(-1.5, -.5, 1.18, true);
@@ -224,19 +250,28 @@ export function buildWoodland(parent) {
         part('hip','#dbbc88',0,1.98,0,3.05,3.96,3.05);
         part('cone','#966b55',0,4.38,0,3.47,1.4,3.47);
         part('box',wood,0,.79,1.40,.79,1.58,.22);
+        millHub = placePoint(p, 0, 1.5); millHub.y = 3.43;
+        millYaw = p.yaw;
+        // The sails turn, so they are built around the hub in their own mesh.
+        origin = { x:0, z:0, yaw:0 }; bucket = rotor;
         for(let i=0;i<4;i++) {
           const a=.45+i*Math.PI/2;
-          part('box',wood,Math.sin(a)*.88,3.43+Math.cos(a)*.88,1.49,.13,1.86,.13,0,0,-a);
-          part('box',cream,Math.sin(a)*1.35,3.43+Math.cos(a)*1.35,1.5,.43,1.13,.09,0,0,-a);
+          part('box',wood,Math.sin(a)*.88,Math.cos(a)*.88,-.01,.13,1.86,.13,0,0,-a);
+          part('box',cream,Math.sin(a)*1.35,Math.cos(a)*1.35,0,.43,1.13,.09,0,0,-a);
         }
-        part('barrel',honey,0,3.43,1.63,.37,.29,.37,Math.PI/2);
+        part('barrel',honey,0,0,.13,.37,.29,.37,Math.PI/2);
+        origin = p; bucket = null;
         solid(0,0,2.87,2.87); break;
       case 'cushion':
-        for(const side of [-1,1]) part('box',side<0?'#d89c54':'#e9b86c',side*.84,1.09,0,2.82,.15,3,0,0,-side*.91);
+        sheltered(.65, () => {
+          for(const side of [-1,1]) part('box',side<0?'#d89c54':'#e9b86c',side*.84,1.09,0,2.82,.15,3,0,0,-side*.91);
+        });
         // The open doorway faces the trail. Both sides of the back canvas can be seen on foot.
         for (const side of [0, Math.PI]) part('tentEnd', '#ce9758', 0, .12, -1.43, 3.36, 2.08, 1, 0, side);
-        part('box','#936044',0,.08,0,3.55,.12,3.1);
-        part('crown','#e29a9d',0,.29,.88,1.43,.53,1.29);
+        sheltered(0, () => {
+          part('box','#936044',0,.08,0,3.55,.12,3.1);
+          part('crown','#e29a9d',0,.29,.88,1.43,.53,1.29);
+        });
         for(const x of [-1.8,1.8]) part('box',wood,x,.28,1.7,.12,.56,.12);
         solid(0,0,3.5,3.05); break;
     }
@@ -255,14 +290,35 @@ export function buildWoodland(parent) {
   ]) {
     tree(x, z, scale);
   }
-  for(const {positions,colors} of tiles.values()){
+  const palettes = [];
+  for(const {positions,colors,snowColors} of tiles.values()){
     const g=new THREE.BufferGeometry();
+    const grass = new THREE.Float32BufferAttribute(colors,3), snow = new THREE.Float32BufferAttribute(snowColors,3);
     g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    g.setAttribute('color',grass);
     g.computeBoundingSphere();
     const mesh=new THREE.Mesh(g,meshMaterial);
-    parent.add(mesh); meshes.push(mesh);
+    parent.add(mesh); meshes.push(mesh); palettes.push({ geometry: g, grass, snow });
   }
+  const sails = new THREE.BufferGeometry();
+  sails.setAttribute('position',new THREE.Float32BufferAttribute(rotor.positions,3));
+  sails.setAttribute('color',new THREE.Float32BufferAttribute(rotor.colors,3));
+  sails.computeBoundingSphere();
+  const millRotor = new THREE.Mesh(sails, meshMaterial);
+  const millPivot = new THREE.Group();
+  millPivot.position.copy(millHub);
+  millPivot.rotation.y = millYaw;
+  millPivot.add(millRotor);
+  parent.add(millPivot); meshes.push(millRotor);
   for(const g of Object.values(geos)) g.dispose();
-  return { places, obstacles, meshes, meadow: paintMeadow(places) };
+
+  const meadows = { grass: paintMeadow(places, MEADOW.grass), snow: paintMeadow(places, MEADOW.snow) };
+  const woodland = {
+    places, obstacles, meshes, meadows, meadow: meadows.grass, millRotor,
+    setSnow(on) {
+      woodland.meadow = on ? meadows.snow : meadows.grass;
+      for (const { geometry, grass, snow } of palettes) geometry.setAttribute('color', on ? snow : grass);
+    },
+  };
+  return woodland;
 }

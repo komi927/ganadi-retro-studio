@@ -2,8 +2,26 @@ import { THREE } from '../three.js';
 import { S, RAD, clamp } from '../math.js';
 import { HEAD_LOCAL_CY, HEAD_PIVOT_Y, HEAD_RY, FLOOR_POSES } from './design.js';
 import { getFaceMaterial } from './faces.js?v=9';
+import { groundShadowHex } from '../world/atmosphere.js?v=1';
+import { applyGlowBlending } from '../world/snowfall.js?v=1';
 
 const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek']);
+const BREATH_LIFE = 1.15;
+let breathTexture = null;
+const mouth = new THREE.Vector3();
+
+function softPuffTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  const glow = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
+  glow.addColorStop(0, 'rgba(255,255,255,1)');
+  glow.addColorStop(.55, 'rgba(255,255,255,.7)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(canvas);
+}
 
 export class StudioCharacter {
   constructor(character, assets, worldScene, charScene, isPlayer = false, initialStyle = 'lowpoly') {
@@ -23,6 +41,11 @@ export class StudioCharacter {
     this.root = new THREE.Group();
     this.root.name = character.id;
     charScene.add(this.root);
+    // 雪の日の白い息。体と一緒に動かないよう、キャラとは別の群れに置く。
+    this.breathGroup = new THREE.Group();
+    this.breathGroup.name = character.id + '_breath';
+    charScene.add(this.breathGroup);
+    this.breathTimer = .6 + Math.random() * 1.8;
 
     // Helper to create a named part mesh that swaps cleanly between Low-Poly & Smooth
     const makePart = (name, lowKey, smoothKey, mat) => {
@@ -321,6 +344,7 @@ export class StudioCharacter {
     this.waryStep = 0;
     this.photoLook = null;
     this.evening = false;
+    this.snow = false;
     this.floorPose = false;
     this.renderPose = 'idle';
     this.animPhase = Math.random() * 10;
@@ -401,13 +425,64 @@ export class StudioCharacter {
   setVisible(v) {
     this.root.visible = v;
     this.shadowMesh.visible = v;
+    this.breathGroup.visible = v;
   }
 
   dispose(worldScene, charScene) {
     charScene.remove(this.root);
+    charScene.remove(this.breathGroup);
     worldScene.remove(this.shadowMesh);
     this.shadowMesh.geometry.dispose();
     this.shadowMat.dispose();
+    for (const puff of this.breathGroup.children) puff.material.dispose();
+  }
+
+  updateBreath(dt, active) {
+    const puffs = this.breathGroup.children;
+    for (const puff of puffs) {
+      if (!puff.visible) continue;
+      const { age, velocity, size } = puff.userData;
+      const life = Math.min(1, age / BREATH_LIFE);
+      puff.userData.age += dt;
+      puff.position.addScaledVector(velocity, dt);
+      puff.scale.setScalar(size * (.35 + .9 * Math.sqrt(life)));
+      puff.material.opacity = .5 * (1 - life) * Math.min(1, age * 9);
+      puff.visible = age < BREATH_LIFE;
+    }
+    if (!active) {
+      this.breathTimer = Math.min(this.breathTimer, .8);
+      return;
+    }
+    this.breathTimer -= dt;
+    if (this.breathTimer > 0) return;
+    const asleep = this.floorPose || this.sharedNap;
+    this.breathTimer = (asleep ? 3.2 : 2.1) + Math.random() * 1.1;
+
+    let puff = puffs.find((item) => !item.visible);
+    if (!puff && puffs.length < 3) {
+      breathTexture ??= softPuffTexture();
+      puff = new THREE.Sprite(applyGlowBlending(new THREE.SpriteMaterial({ map: breathTexture, opacity: 0 })));
+      puff.userData.velocity = new THREE.Vector3();
+      this.breathGroup.add(puff);
+    }
+    if (!puff) return;
+    const scale = this.root.scale.x;
+    const forwardX = Math.sin(this.yaw), forwardZ = Math.cos(this.yaw);
+    if (this.renderPose === 'bun') {
+      // ガナディまんは、てっぺんから湯気が立つ。
+      this.bunGroup.updateWorldMatrix(true, false);
+      this.bunGroup.localToWorld(mouth.set(0, 1.12, 0));
+      puff.userData.velocity.set(0, .42, 0).multiplyScalar(scale);
+    } else {
+      this.headPivot.updateWorldMatrix(true, false);
+      this.headPivot.localToWorld(mouth.set(0, (HEAD_LOCAL_CY - 8.2) * S, 13.8 * S));
+      puff.userData.velocity.set(forwardX * .34, .16, forwardZ * .34).multiplyScalar(scale);
+    }
+    puff.position.copy(mouth);
+    puff.userData.age = 0;
+    puff.userData.size = (asleep ? .2 : .3) * scale;
+    puff.scale.setScalar(.01);
+    puff.visible = true;
   }
 
   updateAnimation(dt, speed, sprinting, isStudioMode, perched = false) {
@@ -777,8 +852,9 @@ export class StudioCharacter {
     this.shadowMesh.position.set(this.pos.x + .44 * cast, .026, this.pos.z + cast);
     this.shadowMesh.rotation.y = sunset ? .415 : this.yaw;
     this.shadowMesh.scale.set(rxSh, 1, rzSh + cast);
-    this.shadowMat.color.setHex(isStudioMode ? 0x8ea4c2 : sunset ? 0x715b68 : 0x5c8e66);
+    this.shadowMat.color.setHex(isStudioMode ? 0x8ea4c2 : groundShadowHex(sunset, this.snow));
     this.shadowMat.opacity = (isStudioMode ? 0.22 : 0.28) * hFactor;
+    this.updateBreath(dt, this.snow && !isStudioMode && this.root.visible);
     return changedForm;
   }
 

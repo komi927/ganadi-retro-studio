@@ -1,10 +1,9 @@
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=2';
+import { playSfx } from '../audio.js?v=3';
 
 // Circle against tree trunks and oriented boxes. Resolve along the closest face
 // when a spawn or an existing saved position starts inside the obstacle.
-export function resolveGroundContact(pos, obstacles, radius = .55) {
-  const limit = WORLD_HALF - .9;
+export function resolveGroundContact(pos, obstacles, radius = .55, limit = WORLD_HALF - .9) {
   pos.x = clamp(pos.x, -limit, limit);
   pos.z = clamp(pos.z, -limit, limit);
   for (const o of obstacles) {
@@ -70,10 +69,12 @@ export function createWorldInteractions(world, setBubble) {
       ballState.pos.x = ch.pos.x + nx * kickR;
       ballState.pos.z = ch.pos.z + nz * kickR;
       const pSpd = Math.hypot(ch.vel.x, ch.vel.z);
-      const pwr = Math.max(4.8, pSpd * 1.45 + 2.4);
-      ballState.vel.x = nx * pwr + ch.vel.x * 0.35;
-      ballState.vel.z = nz * pwr + ch.vel.z * 0.35;
-      ballState.vel.y = Math.max(ballState.vel.y, 4.3 + pSpd * 0.35);
+      // Big snowballs are heavy: they roll a shorter way and barely hop.
+      const heft = Math.sqrt(ballState.weight || 1);
+      const pwr = Math.max(4.8, pSpd * 1.45 + 2.4) / heft;
+      ballState.vel.x = nx * pwr + ch.vel.x * 0.35 / heft;
+      ballState.vel.z = nz * pwr + ch.vel.z * 0.35 / heft;
+      ballState.vel.y = Math.max(ballState.vel.y, (4.3 + pSpd * 0.35) / (ballState.weight || 1));
       if (isPlayer) playSfx('kick');
     }
 
