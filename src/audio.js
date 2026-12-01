@@ -28,7 +28,17 @@ export function playSfx(type) {
     osc.connect(gain);
     gain.connect(ctx.destination);
 
-    if (type === 'bell') {
+    if (type === 'snowman') {
+      // Two soft music-box notes for a finished snowman.
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(783.99, now);
+      osc.frequency.setValueAtTime(1046.5, now + .12);
+      gain.gain.setValueAtTime(.07, now);
+      gain.gain.setValueAtTime(.07, now + .12);
+      gain.gain.exponentialRampToValueAtTime(.001, now + .5);
+      osc.start(now);
+      osc.stop(now + .51);
+    } else if (type === 'bell') {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(1050, now);
       osc.frequency.setValueAtTime(1570, now + .11);
@@ -93,5 +103,10 @@ export function playSfx(type) {
 
 export function toggleAudio() {
   soundEnabled = !soundEnabled;
+  return soundEnabled;
+}
+
+export function setAudioEnabled(enabled) {
+  soundEnabled = Boolean(enabled);
   return soundEnabled;
 }

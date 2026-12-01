@@ -1,4 +1,5 @@
 import { downloadFile } from '../export/download.js';
+import { canShareImages, shareImage } from '../export/share.js?v=1';
 
 export function createNapAlbum(spots, replay) {
   const dialog = document.getElementById('napAlbum');
@@ -8,7 +9,9 @@ export function createNapAlbum(spots, replay) {
   const caption = document.getElementById('napPrintCaption');
   const thumbs = document.getElementById('napThumbs');
   const save = document.getElementById('napSave');
+  const share = document.getElementById('napShare');
   const again = document.getElementById('napReplay');
+  const sharing = Boolean(share) && canShareImages();
   const photos = new Map();
   const storageKey = id => 'ganadi.nap-photo.v1.' + id;
   let selected = null;
@@ -31,6 +34,7 @@ export function createNapAlbum(spots, replay) {
     selected = id;
     const shot = photos.get(id);
     print.hidden = save.hidden = !shot;
+    if (share) share.hidden = !shot || !sharing;
     if (shot) {
       const place = spots.find(spot => spot.id === id).label;
       const date = new Date(shot.time).toLocaleDateString('ja-JP');
@@ -78,10 +82,19 @@ export function createNapAlbum(spots, replay) {
     open(true, id);
   }
 
+  const photoName = () => 'ganadi-nap-' + selected + '-' + photos.get(selected).time + '.png';
   save.onclick = () => {
     const shot = photos.get(selected);
-    if (shot) downloadFile('ganadi-nap-' + selected + '-' + shot.time + '.png', shot.png);
+    if (shot) downloadFile(photoName(), shot.png);
   };
+  if (share) {
+    share.onclick = async () => {
+      const shot = photos.get(selected);
+      if (!shot) return;
+      const result = await shareImage(shot.png, photoName(), caption.textContent);
+      if (result === 'failed') note.textContent = '共有できませんでした。「PNGを保存」から保存できます。';
+    };
+  }
   document.getElementById('napAlbumClose').onclick = () => dialog.close();
   again.onclick = () => { dialog.close(); replay(); };
   return { open, capture, get isOpen() { return dialog.open; } };

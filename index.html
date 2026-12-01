@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./styles/app.css?v=11" />
-  <link rel="stylesheet" href="./styles/nap-hunt.css?v=2" />
+  <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
 </head>
 <body>
 
@@ -64,6 +64,7 @@
           <button id="btnVisitBench" type="button" aria-label="ゴンニョンイのベンチへ" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🪑 ベンチへ</button>
           <button id="btnVisitSnack" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🍰 おやつ台へ</button>
           <button id="btnEvening" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🌆 夕方</button>
+          <button id="btnSnow" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">❄️ 雪</button>
           <button id="btnQuickSpawn" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">✨ ＋5体</button>
         </div>
       </div>
@@ -149,13 +150,14 @@
     <p id="napAlbumNote"></p>
     <figure id="napPrint" hidden><img id="napPrintImage" alt="" /><figcaption id="napPrintCaption"></figcaption></figure>
     <div id="napThumbs" class="nap-actions" aria-label="場所別の写真"></div>
-    <div class="nap-actions"><button id="napSave" type="button">PNGを保存</button><button id="napReplay" type="button">もう一度探す</button></div>
+    <div class="nap-actions"><button id="napSave" type="button">PNGを保存</button><button id="napShare" type="button" hidden>共有</button><button id="napReplay" type="button">もう一度探す</button></div>
   </dialog>
 
   <dialog id="benchPhotoPreview" class="pixel-card" aria-label="ゴンニョンイが撮った写真">
     <img id="benchPhotoImage" alt="ゴンニョンイが撮影したガナディとゴニャニ" draggable="false" />
     <form method="dialog" class="photo-preview-actions">
       <button type="submit" class="pixel-btn rounded-xl" autofocus>閉じる</button>
+      <button id="btnShareBenchPhoto" type="button" class="pixel-btn rounded-xl" hidden>共有</button>
       <button id="btnSaveBenchPhoto" type="button" class="pixel-btn active rounded-xl">PNGを保存</button>
     </form>
   </dialog>
@@ -337,6 +339,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=20"></script>
+  <script type="module" src="./src/app.js?v=21"></script>
 </body>
 </html>

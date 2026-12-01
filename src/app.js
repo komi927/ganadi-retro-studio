@@ -1,22 +1,24 @@
 import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
-import { playSfx, toggleAudio } from './audio.js?v=2';
+import { playSfx, setAudioEnabled, toggleAudio } from './audio.js?v=3';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=14';
+import { StudioCharacter } from './characters/character.js?v=15';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=10';
-import { createWorld } from './world/scene.js?v=14';
+import { createWorld } from './world/scene.js?v=15';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=3';
-import { createFootprints } from './world/footprints.js?v=10';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=3';
+import { createNapHunt } from './world/nap-hunt.js?v=4';
+import { createFootprints } from './world/footprints.js?v=11';
+import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=4';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
+import { canShareImages, shareImage } from './export/share.js?v=1';
+import { createPrefsStore } from './prefs.js?v=1';
 import { bindControls } from './input/controls.js?v=2';
 import { createMenus, isCompactViewport } from './ui/menus.js?v=2';
 
@@ -54,9 +56,11 @@ function initApp() {
   const snackActions = ['🍓 いちごをのせる', '🍰 おやつを分ける', '↺ もう一度つくる'];
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
+  const { prefs, remember } = createPrefsStore();
   const appState = {
     mode: 'world', // 'world' | 'studio'
     evening: false,
+    snow: false,
     styleMode: 'lowpoly', // 'lowpoly' | 'ps1' | 'smooth'
     flatShading: true,
     wireframeOn: false,
@@ -86,10 +90,13 @@ function initApp() {
   const plazaBubbleEl = document.getElementById('plazaBubble');
   const companionButton = document.getElementById('btnCompanion');
   const eveningButton = document.getElementById('btnEvening');
+  const snowButton = document.getElementById('btnSnow');
   const scenePhotoButton = document.getElementById('btnScenePhoto');
   const photoPreview = document.getElementById('benchPhotoPreview');
   const photoImage = document.getElementById('benchPhotoImage');
   const canPreviewPhoto = Boolean(photoPreview?.showModal && photoImage);
+  const sharePhotoButton = document.getElementById('btnShareBenchPhoto');
+  if (sharePhotoButton) sharePhotoButton.hidden = !canShareImages();
   // 旧版の HTML がキャッシュに残っている間も起動できるようにする。
   const plazaActionButton = document.getElementById('btnPlazaAction') || document.getElementById('btnSnackAction');
   const formsButton = document.getElementById('btnForms');
@@ -285,10 +292,19 @@ function initApp() {
     playSfx('emote');
   }
 
+  function photoFilename(prefix) {
+    return prefix + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+  }
+
   function savePhoto(prefix, data) {
-    const now = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    downloadFile(prefix + now + '.png', data);
+    downloadFile(photoFilename(prefix), data);
     showToast('📷 写真を保存しました');
+  }
+
+  async function shareResidentPhoto() {
+    if (!photoPreview?.open || !photoImage.src) return;
+    const result = await shareImage(photoImage.src, photoFilename('ganadi-bench-photo_'), 'ゴンニョンイが撮った写真');
+    if (result === 'failed') showToast('共有できませんでした。PNGで保存できます');
   }
 
   function takeScenePhoto() {
@@ -367,6 +383,7 @@ function initApp() {
     setQuadMode(player.quadMode, false);
     buildEmoteControls();
     syncPlazaAction();
+    remember({ character: id });
   }
 
   function triggerJump() {
@@ -392,6 +409,7 @@ function initApp() {
     const character = player.isGonyani ? CHARACTERS.ganadi : CHARACTERS.gonyani;
     companion = new StudioCharacter(character, characterAssets[character.id], worldScene, charScene, false, appState.styleMode);
     companion.evening = appState.evening;
+    companion.snow = appState.snow;
     companion.pos.copy(position);
     companion.yaw = appState.yawDeg * RAD;
     companion.setVisible(appState.mode === 'world');
@@ -619,7 +637,12 @@ function initApp() {
       : !player.isGonyani;
     if (canClimb && player.onGround && benchDistance <= BENCH_REACH
       && (snackDistance > 1.95 || benchDistance < snackDistance)) return 'climb';
-    if (snackDistance <= 1.95) return 'snack';
+    // 雪玉とおやつ台が並んだときは、手前にある方を選べるようにする。
+    const { pos: ballPos, radius: ballRadius } = world.ballState;
+    const snowball = player.onGround && world.snowballReady(player.pos)
+      ? Math.hypot(player.pos.x - ballPos.x, player.pos.z - ballPos.z) - ballRadius : Infinity;
+    if (snackDistance <= 1.95 && snackDistance - .9 <= snowball) return 'snack';
+    if (snowball < Infinity) return 'snowman';
     return !companion?.sharedNap && !companion?.waryStep && cheekNuzzle.canStart(player, companion) ? 'cheek' : null;
   }
 
@@ -628,7 +651,7 @@ function initApp() {
     const action = getPlazaAction();
     const labels = {
       climb: 'のぼる', dismount: 'おりる',
-      snack: snackActions[plazaState.snack], cheek: 'ほっぺを寄せる',
+      snack: snackActions[plazaState.snack], cheek: 'ほっぺを寄せる', snowman: '⛄ 雪だるまにする',
     };
     const label = labels[action] || '';
     plazaActionButton.classList.toggle('hidden', !action);
@@ -641,7 +664,21 @@ function initApp() {
     else if (action === 'dismount') benchClimb.dismount();
     else if (action === 'snack') serveSnack();
     else if (action === 'cheek') startCheekNuzzle();
+    else if (action === 'snowman') buildSnowman();
     syncPlazaAction();
+  }
+
+  function buildSnowman() {
+    cancelPlazaInteraction();
+    world.buildSnowman(appState.yawDeg * RAD);
+    playSfx('snowman');
+    showToast('⛄ ゆきガナディができた');
+    setBubble(player.isGonyani ? '…' : 'るん るん', 2.2);
+    if (companion) {
+      if (companionBeat) companion.setEmote('normal');
+      if (plazaReply?.speaker === 'companion') setPlazaReply(null);
+      companionBeat = { emote: companion.isGonyani ? 'stare' : 'happy', wait: .7, remaining: 2.6 };
+    }
   }
 
   function serveSnack() {
@@ -695,6 +732,7 @@ function initApp() {
     for (let i = 0; i < num; i++) {
       const npc = new StudioCharacter(character, characterAssets[character.id], worldScene, charScene, false, appState.styleMode);
       npc.evening = appState.evening;
+      npc.snow = appState.snow;
       const ang = Math.random() * Math.PI * 2;
       const dist = 2.0 + Math.random() * 5.2;
       npc.pos.set(
@@ -809,7 +847,7 @@ function initApp() {
     scenePhotoButton.textContent = residentTakesPhoto ? '📸 撮影' : '📷 写真';
     scenePhotoButton.title = residentTakesPhoto ? 'ゴンニョンイに撮ってもらう' : '今の画面を背景ごとPNGで保存';
     viewportWrap.classList.toggle('world-mode', isWorld);
-    world.setMode(mode, appState.evening);
+    world.setMode(mode);
     graphics.setEvening(isWorld && appState.evening);
     footprints.setVisible(isWorld);
     crowd.forEach((npc) => npc.setVisible(isWorld));
@@ -856,6 +894,7 @@ function initApp() {
     btn.addEventListener('click', () => {
       playSfx('emote');
       setModelStyle(btn.dataset.style, true);
+      remember({ style: btn.dataset.style });
     });
   });
   document.getElementById('chkFlatShade').addEventListener('change', (e) => {
@@ -882,16 +921,32 @@ function initApp() {
   });
   document.getElementById('btnVisitBench').addEventListener('click', () => visitPlazaSpot('bench'));
   document.getElementById('btnVisitSnack').addEventListener('click', () => visitPlazaSpot('snack'));
-  eveningButton?.addEventListener('click', () => {
-    appState.evening = !appState.evening;
-    eveningButton.setAttribute('aria-pressed', String(appState.evening));
-    const isWorld = appState.mode === 'world';
-    world.setEvening(isWorld, appState.evening);
-    graphics.setEvening(isWorld && appState.evening);
-    for (const actor of [...Object.values(players), companion, ...crowd]) {
-      if (actor) actor.evening = appState.evening;
-    }
-  });
+  function allActors() {
+    return [...Object.values(players), companion, ...crowd].filter(Boolean);
+  }
+
+  function setEvening(evening) {
+    appState.evening = evening;
+    eveningButton?.setAttribute('aria-pressed', String(evening));
+    world.setWeather({ evening });
+    graphics.setEvening(appState.mode === 'world' && evening);
+    for (const actor of allActors()) actor.evening = evening;
+    remember({ evening });
+  }
+
+  function setSnow(snow, notify = false) {
+    appState.snow = snow;
+    snowButton?.setAttribute('aria-pressed', String(snow));
+    world.setWeather({ snow });
+    footprints.setSnow(snow);
+    for (const actor of allActors()) actor.snow = snow;
+    remember({ snow });
+    syncPlazaAction();
+    if (notify) showToast(snow ? '❄️ 雪がふってきた。雪玉を転がそう' : '☀️ 雪がやんだ');
+  }
+
+  eveningButton?.addEventListener('click', () => setEvening(!appState.evening));
+  snowButton?.addEventListener('click', () => setSnow(!appState.snow, true));
   plazaActionButton.addEventListener('click', usePlazaAction);
   document.getElementById('btnPet').addEventListener('click', () => petActor(player));
   scenePhotoButton.addEventListener('click', () => {
@@ -899,16 +954,21 @@ function initApp() {
     else takeScenePhoto();
   });
   document.getElementById('btnSaveBenchPhoto')?.addEventListener('click', saveResidentPhoto);
+  sharePhotoButton?.addEventListener('click', shareResidentPhoto);
   photoPreview?.addEventListener('close', () => {
     if (!photoPreview.open) photoImage?.removeAttribute('src');
   });
   document.getElementById('btnStyleBiped').addEventListener('click', () => setQuadMode(false));
   document.getElementById('btnStyleQuad').addEventListener('click', () => setQuadMode(true));
 
+  function showSoundState(soundEnabled) {
+    document.getElementById('btnSoundDrawer').textContent = soundEnabled ? '🔊' : '🔇';
+  }
+
   function toggleSound() {
     const soundEnabled = toggleAudio();
-    const icon = soundEnabled ? '🔊' : '🔇';
-    document.getElementById('btnSoundDrawer').textContent = icon;
+    showSoundState(soundEnabled);
+    remember({ sound: soundEnabled });
     showToast(soundEnabled ? '🔊 効果音 ON' : '🔇 効果音 OFF');
   }
   document.getElementById('btnSoundDrawer').addEventListener('click', toggleSound);
@@ -931,8 +991,7 @@ function initApp() {
       refreshPlayerPose();
       frameStudioForm(player.renderPose);
     }
-    ballState.pos.set(2.8, ballState.radius, 2.0);
-    ballState.vel.set(0, 0, 0);
+    world.resetBall();
     syncCameraSliders(true);
     showToast('↺ カメラと配置をリセットしました');
   });
@@ -953,6 +1012,7 @@ function initApp() {
     btn.addEventListener('click', () => {
       const pixelSize = Number(btn.dataset.px);
       graphics.setPixelSize(pixelSize);
+      remember({ pixelSize });
       document.getElementById('pixelSizeLabel').textContent = pixelSize + ' px';
       document.querySelectorAll('.px-btn').forEach((b) => {
         const act = b === btn;
@@ -968,6 +1028,7 @@ function initApp() {
     btn.addEventListener('click', () => {
       const scale = Number(btn.dataset.scale);
       graphics.setDotScale(scale);
+      remember({ dotScale: scale });
       document.getElementById('pixelSizeLabel').textContent = scale + 'x';
       document.querySelectorAll('.scale-btn').forEach((b) => {
         const act = b === btn;
@@ -981,6 +1042,7 @@ function initApp() {
   document.getElementById('chkOutline').addEventListener('change', (e) => {
     appState.outlineOn = e.target.checked;
     graphics.setOutline(appState.outlineOn);
+    remember({ outline: appState.outlineOn });
   });
   document.getElementById('chkAutoRot').addEventListener('change', (e) => {
     appState.autoRotate = e.target.checked;
@@ -988,6 +1050,7 @@ function initApp() {
   chkVirtualPadEl.addEventListener('change', (e) => {
     appState.showVirtualPad = e.target.checked;
     syncVirtualPadVisibility();
+    remember({ virtualPad: appState.showVirtualPad });
   });
 
   document.querySelectorAll('.preset-btn').forEach((btn) => {
@@ -1012,7 +1075,8 @@ function initApp() {
 
   document.getElementById('btnExportPng').addEventListener('click', () => {
     finishPlayerWalkTransition();
-    const excluded = [worldPropsGroup, treeOccluders, companion?.root, ...crowd.map((c) => c.root)];
+    const excluded = [worldPropsGroup, treeOccluders, companion?.root, ...crowd.map((c) => c.root),
+      ...allActors().map((actor) => actor.breathGroup)];
     let image;
     try {
       const { raw, width, height } = graphics.readCharacterPixels(excluded);
@@ -1103,7 +1167,7 @@ function initApp() {
   });
 
   const napHunt = createNapHunt({
-    world, graphics, canvas, appState, releaseHeldControls,
+    world, graphics, canvas, appState, footprints, releaseHeldControls,
     plazaActors: () => [player, companion, ...crowd].filter(actor => actor?.root.visible),
     createActor: id => new StudioCharacter(CHARACTERS[id], characterAssets[id], worldScene, charScene, false, appState.styleMode),
   });
@@ -1389,11 +1453,25 @@ function initApp() {
     const dt = Math.min(0.05, (now - lastNow) / 1000);
     lastNow = now;
     updateSimulation(dt, now * 0.001);
+    if (appState.mode === 'world') world.updateAmbient(dt, now * 0.001);
     renderPipeline();
     requestAnimationFrame(animate);
   }
 
-  setModelStyle('ps1', false);
+  // 前回の設定を戻してから最初の画面を組み立てる。
+  if (prefs.pixelSize) graphics.setPixelSize(prefs.pixelSize);
+  if (prefs.dotScale) graphics.setDotScale(prefs.dotScale);
+  setModelStyle(prefs.style ?? 'ps1', false);
+  if (prefs.sound === false) showSoundState(setAudioEnabled(false));
+  if (prefs.outline) {
+    appState.outlineOn = true;
+    document.getElementById('chkOutline').checked = true;
+    graphics.setOutline(true);
+  }
+  if (typeof prefs.virtualPad === 'boolean') appState.showVirtualPad = prefs.virtualPad;
+  if (prefs.character) selectCharacter(prefs.character);
+  if (prefs.evening) setEvening(true);
+  if (prefs.snow) setSnow(true);
   menus.syncLayout();
   switchMode(appState.mode);
   setSnackStage(0);

@@ -1,10 +1,20 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js?v=2';
+import { playSfx } from '../audio.js?v=3';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { buildWoodland } from './woodland.js?v=3';
+import { buildWoodland } from './woodland.js?v=4';
 import { buildPlaza } from './plaza.js?v=10';
+import { resolveGroundContact } from './physics.js?v=4';
+import { createSnowfall } from './snowfall.js?v=1';
+import { createSnowmen } from './snowman.js?v=1';
+import { groundShadowHex, skyColors } from './atmosphere.js?v=1';
+
+const BALL_RADIUS = 0.34;
+const SNOWBALL_MAX = 0.95;
+// 雪玉は転がった距離の分だけ太る。2〜3回蹴ると雪だるまの胴になる。
+const SNOWBALL_GROWTH = 0.028;
+const SNOWMAN_MIN_RADIUS = 0.6;
 
 export function createWorld(worldScene, charScene, mats) {
   // ---- SKY GRADIENT DOME (World Scene) ----
@@ -13,6 +23,7 @@ export function createWorld(worldScene, charScene, mats) {
     uBottom: { value: new THREE.Color('#e8f7ff') },
     uEvening: { value: 0 },
     uMeadow: { value: 0 },
+    uSnow: { value: 0 },
   };
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(95, 24, 16),
@@ -32,6 +43,7 @@ export function createWorld(worldScene, charScene, mats) {
         uniform vec3 uBottom;
         uniform float uEvening;
         uniform float uMeadow;
+        uniform float uSnow;
         varying vec3 vWorldPos;
         void main() {
           vec3 direction = normalize(vWorldPos);
@@ -43,6 +55,7 @@ export function createWorld(worldScene, charScene, mats) {
             float ridge = .012 + .035 * sin(2.0 * bearing + .6) + .02 * sin(3.0 * bearing - 1.2);
             float belowRidge = 1.0 - smoothstep(ridge - .004, ridge + .004, direction.y);
             vec3 hills = mix(vec3(.69, .81, .77), vec3(.77, .69, .72), uEvening);
+            hills = mix(hills, mix(vec3(.88, .91, .96), vec3(.86, .80, .84), uEvening), .85 * uSnow);
             sky = mix(sky, hills, .7 * belowRidge);
           }
           sky = mix(sky, vec3(1.0, .91, .67), uEvening * smoothstep(.9981, .999, light));
@@ -62,10 +75,15 @@ export function createWorld(worldScene, charScene, mats) {
   const woodland = buildWoodland(worldPropsGroup);
 
   // Meadow and paths share a texture with the walking map.
-  const floorTex = new THREE.CanvasTexture(woodland.meadow);
-  floorTex.minFilter = THREE.NearestFilter;
-  floorTex.magFilter = THREE.NearestFilter;
-  floorTex.generateMipmaps = false;
+  const meadowTexture = (canvas) => {
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.NearestFilter;
+    texture.magFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+    return texture;
+  };
+  const floorTex = meadowTexture(woodland.meadows.grass);
+  const snowFloorTex = meadowTexture(woodland.meadows.snow);
 
   const floorMesh = new THREE.Mesh(
     new THREE.BoxGeometry(WORLD_HALF * 2, 0.7, WORLD_HALF * 2),
@@ -104,6 +122,10 @@ export function createWorld(worldScene, charScene, mats) {
   ];
   const trees = [];
   const treeShadows = [];
+  // 雪の日は、光の当たる上側の面だけを白くする。
+  const snowLeafA = createCelMaterial('#F4F8FC', '#7FB487', '#4F8A5D');
+  const snowLeafB = createCelMaterial('#F7FAFD', '#97C996', '#619E69');
+  const canopies = [];
   treeCoords.forEach(([tx, tz, ts]) => {
     const tg = new THREE.Group();
     const tr = new THREE.Mesh(treeTrunkGeo, mats.trunk);
@@ -112,6 +134,7 @@ export function createWorld(worldScene, charScene, mats) {
     c1.position.y = 1.65;
     const c2 = new THREE.Mesh(treeCanopy2, mats.leafB);
     c2.position.set(0.28, 2.15, 0.2);
+    canopies.push([c1, mats.leafA, snowLeafA], [c2, mats.leafB, snowLeafB]);
     const sh = new THREE.Mesh(
       new THREE.CircleGeometry(1.1, 18).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x5c8e66, transparent: true, opacity: 0.22, depthWrite: false })
@@ -139,8 +162,10 @@ export function createWorld(worldScene, charScene, mats) {
   const flCenterGeo = ensureFlatNormalAttribute(new THREE.OctahedronGeometry(0.07, 0), true);
   const petalMats = [mats.flPink, mats.flSky, mats.flYellow];
   const blooms = [[-12.9, 8.2], [-12.56, 8.26], [-12.72, 8.54], [14.05, 7.25], [14.4, 7.38]];
+  const flowers = [];
   for (const [i, [fx, fz]] of blooms.entries()) {
     const fg = new THREE.Group();
+    flowers.push(fg);
     const st = new THREE.Mesh(flStemGeo, mats.stemGreen);
     st.position.y = 0.13;
     fg.add(st);
@@ -173,12 +198,20 @@ export function createWorld(worldScene, charScene, mats) {
 
   // 1. Low-Poly Bouncy Red-and-White Beach Ball
   const ballGroup = new THREE.Group();
-  const ballRadius = 0.34;
+  const ballRadius = BALL_RADIUS;
   const ballMain = new THREE.Mesh(ensureFlatNormalAttribute(new THREE.IcosahedronGeometry(ballRadius, 1), true), mats.ballRed);
   const ballBand1 = new THREE.Mesh(ensureFlatNormalAttribute(new THREE.TorusGeometry(ballRadius * 0.96, 0.055, 6, 12), true), mats.ballWhite);
   const ballBand2 = new THREE.Mesh(ensureFlatNormalAttribute(new THREE.TorusGeometry(ballRadius * 0.96, 0.055, 6, 12), true), mats.ballWhite);
   ballBand2.rotation.y = Math.PI / 2;
-  ballGroup.add(ballMain, ballBand1, ballBand2);
+  const beachBall = new THREE.Group();
+  beachBall.add(ballMain, ballBand1, ballBand2);
+  // 雪の日はビーチボールの代わりに、転がすほど大きくなる雪玉を置く。
+  const snowball = new THREE.Mesh(
+    ensureFlatNormalAttribute(new THREE.IcosahedronGeometry(1, 1), true),
+    createCelMaterial('#FFFFFF', '#E6EDF7', '#C3D0E1')
+  );
+  snowball.visible = false;
+  ballGroup.add(beachBall, snowball);
   worldPropsGroup.add(ballGroup);
 
   const ballShadowMat = new THREE.MeshBasicMaterial({
@@ -195,6 +228,7 @@ export function createWorld(worldScene, charScene, mats) {
     pos: new THREE.Vector3(2.8, ballRadius, 2.0),
     vel: new THREE.Vector3(0, 0, 0),
     radius: ballRadius,
+    weight: 1,
   };
   ballGroup.position.copy(ballState.pos);
 
@@ -307,37 +341,130 @@ export function createWorld(worldScene, charScene, mats) {
     { x: benchX, z: benchZ + 1.2, r: 1.1 },
     { x: plaza.snackTable.position.x, z: plaza.snackTable.position.z, r: .59 },
   ];
+  const snowmen = createSnowmen({ parent: worldPropsGroup, shadowParent: worldMeadowGroup, obstacles });
+  const snowfall = createSnowfall(worldPropsGroup);
+  const weather = { isWorld: true, evening: false, snow: false };
 
-  function setMode(mode, evening = false) {
+  function setMode(mode) {
     const isWorld = mode === 'world';
+    weather.isWorld = isWorld;
     worldMeadowGroup.visible = isWorld;
     worldPropsGroup.visible = isWorld;
     treeOccluders.visible = isWorld;
     studioPedestalGroup.visible = !isWorld;
-    setEvening(isWorld, evening);
+    applyAtmosphere();
   }
 
-  function setEvening(isWorld, evening) {
-    const sunset = isWorld && evening;
+  function setWeather({ evening = weather.evening, snow = weather.snow }) {
+    weather.evening = evening;
+    if (snow !== weather.snow) {
+      weather.snow = snow;
+      woodland.setSnow(snow);
+      floorMesh.material.map = snow ? snowFloorTex : floorTex;
+      for (const [canopy, grass, white] of canopies) canopy.material = snow ? white : grass;
+      for (const flower of flowers) flower.visible = !snow;
+      beachBall.visible = !snow;
+      snowball.visible = snow;
+      if (!snow) snowmen.meltAll();
+      setBallRadius(BALL_RADIUS);
+    }
+    applyAtmosphere();
+  }
+
+  function applyAtmosphere() {
+    const { isWorld, snow } = weather;
+    const sunset = isWorld && weather.evening;
+    const [top, bottom] = skyColors(isWorld, sunset, snow);
     skyUniforms.uEvening.value = Number(sunset);
     skyUniforms.uMeadow.value = Number(isWorld);
-    skyUniforms.uTop.value.set(sunset ? '#9c8abd' : isWorld ? '#9cd7ff' : '#98b4d3');
-    skyUniforms.uBottom.value.set(sunset ? '#ffcbaf' : isWorld ? '#e8f7ff' : '#b0c6df');
-    floorMesh.material.color.set(sunset ? 0xdac7ae : 0xffffff);
-    plazaMesh.material.color.set(sunset ? 0xffdfc2 : 0xfff8e6);
+    skyUniforms.uSnow.value = Number(isWorld && snow);
+    skyUniforms.uTop.value.set(top);
+    skyUniforms.uBottom.value.set(bottom);
+    floorMesh.material.color.set(sunset ? (snow ? 0xe3cdc4 : 0xdac7ae) : 0xffffff);
+    // 雪の日も広場の円だけは掃いてあり、白いガナディが地面に埋もれない。
+    plazaMesh.material.color.set(sunset ? (snow ? 0xeed5c5 : 0xffdfc2) : (snow ? 0xece7de : 0xfff8e6));
+    const shadowHex = groundShadowHex(sunset, snow);
     for (const shadow of treeShadows) {
       shadow.position.x = sunset ? .53 : 0;
       shadow.position.z = sunset ? 1.21 : 0;
       shadow.rotation.y = sunset ? .415 : 0;
       shadow.scale.z = sunset ? 2.1 : 1;
-      shadow.material.color.setHex(sunset ? 0x715b68 : 0x5c8e66);
+      shadow.material.color.setHex(shadowHex);
     }
+    for (const shadow of [ballShadow, cushShadow, riceShadow]) shadow.material.color.setHex(shadowHex);
+    snowmen.setShadowColor(shadowHex);
+    snowfall.setVisible(isWorld && snow);
   }
 
-  function updateProps(dt, timeSec) {
+  function setBallRadius(radius) {
+    ballState.pos.y += radius - ballState.radius;
+    ballState.radius = radius;
+    // 大きな雪玉ほど重く、蹴っても転がりにくい。
+    ballState.weight = (radius / BALL_RADIUS) ** 2;
+    snowball.scale.setScalar(radius);
+  }
+
+  function snowballReady(position) {
+    if (!weather.snow || ballState.radius < SNOWMAN_MIN_RADIUS) return false;
+    if (ballState.pos.y > ballState.radius + .05 || Math.hypot(ballState.vel.x, ballState.vel.z) > 2.4) return false;
+    return Math.hypot(position.x - ballState.pos.x, position.z - ballState.pos.z) <= ballState.radius + 1.3;
+  }
+
+  function buildSnowman(yaw) {
+    const { x, z } = ballState.pos;
+    const snowman = snowmen.build(x, z, ballState.radius, yaw);
+    spawnRiceSparkles(ballState.pos);
+    // 次の雪玉は、できた雪だるまの横から小さく転がり出る。広場の内側に向かう方を選ぶ。
+    const gap = snowman.R + 1.1;
+    const side = Math.sign(x * Math.cos(yaw) - z * Math.sin(yaw)) || 1;
+    setBallRadius(BALL_RADIUS);
+    ballState.pos.set(x - Math.cos(yaw) * side * gap, BALL_RADIUS, z + Math.sin(yaw) * side * gap);
+    resolveGroundContact(ballState.pos, obstacles, BALL_RADIUS);
+    ballState.vel.set(0, 3.2, 0);
+    return snowman;
+  }
+
+  const ballCheck = new THREE.Vector3();
+  function bounceBallOffObstacles() {
+    ballCheck.copy(ballState.pos);
+    resolveGroundContact(ballCheck, obstacles, ballState.radius, Infinity);
+    const nx = ballCheck.x - ballState.pos.x;
+    const nz = ballCheck.z - ballState.pos.z;
+    const push = Math.hypot(nx, nz);
+    if (push < 1e-5 || ballState.pos.y > ballState.radius + 1.6) return;
+    ballState.pos.x = ballCheck.x;
+    ballState.pos.z = ballCheck.z;
+    const into = (ballState.vel.x * nx + ballState.vel.z * nz) / push;
+    if (into >= 0) return;
+    ballState.vel.x -= 1.55 * into * nx / push;
+    ballState.vel.z -= 1.55 * into * nz / push;
+    if (into < -1.4) playSfx('kick');
+  }
+
+  function updateAmbient(dt, timeSec) {
+    woodland.millRotor.rotation.z -= dt * .55;
+    for (let i = 0; i < steamPuffs.length; i++) {
+      const sp = steamPuffs[i];
+      const p = (timeSec * 0.65 + sp.phase) % 1.0;
+      sp.mesh.position.set(
+        riceState.pos.x + Math.sin(timeSec * 2.4 + i * 2.0) * 0.15,
+        0.82 + p * 0.85,
+        riceState.pos.z + Math.cos(timeSec * 2.0 + i * 2.0) * 0.15
+      );
+      sp.mesh.scale.setScalar((1.0 - p) * 0.9 + 0.12);
+    }
+    snowmen.update(dt);
+    snowfall.update(timeSec);
+  }
+
+  function updateProps(dt) {
     // Beach Ball Physics
+    const rolled = Math.hypot(ballState.vel.x, ballState.vel.z) * dt;
     ballState.pos.x += ballState.vel.x * dt;
     ballState.pos.z += ballState.vel.z * dt;
+    if (weather.snow && ballState.pos.y <= ballState.radius + .02 && ballState.radius < SNOWBALL_MAX) {
+      setBallRadius(Math.min(SNOWBALL_MAX, ballState.radius + rolled * SNOWBALL_GROWTH));
+    }
     if (ballState.pos.y > ballState.radius || ballState.vel.y !== 0) {
       ballState.vel.y -= 20.0 * dt;
       ballState.pos.y += ballState.vel.y * dt;
@@ -359,13 +486,15 @@ export function createWorld(worldScene, charScene, mats) {
     if (ballState.pos.x >  bLim) { ballState.pos.x =  bLim; ballState.vel.x = -Math.abs(ballState.vel.x) * 0.78; }
     if (ballState.pos.z < -bLim) { ballState.pos.z = -bLim; ballState.vel.z = Math.abs(ballState.vel.z) * 0.78; }
     if (ballState.pos.z >  bLim) { ballState.pos.z =  bLim; ballState.vel.z = -Math.abs(ballState.vel.z) * 0.78; }
+    bounceBallOffObstacles();
 
     ballGroup.position.copy(ballState.pos);
-    ballGroup.rotation.z -= ballState.vel.x * dt * 2.2;
-    ballGroup.rotation.x += ballState.vel.z * dt * 2.2;
+    const spin = 2.2 * BALL_RADIUS / ballState.radius;
+    ballGroup.rotation.z -= ballState.vel.x * dt * spin;
+    ballGroup.rotation.x += ballState.vel.z * dt * spin;
     const bH = clamp(1.0 - (ballState.pos.y - ballState.radius) * 0.16, 0.45, 1.0);
     ballShadow.position.set(ballState.pos.x, 0.025, ballState.pos.z);
-    ballShadow.scale.setScalar(bH);
+    ballShadow.scale.setScalar(bH * ballState.radius / BALL_RADIUS);
     ballShadowMat.opacity = 0.26 * bH;
 
     // Cushion squash & Rice hop + steam + sparkle particles
@@ -376,17 +505,6 @@ export function createWorld(worldScene, charScene, mats) {
     if (riceState.cooldown > 0) riceState.cooldown -= dt;
     riceState.hop *= Math.pow(0.004, dt);
     riceGroup.position.y = riceState.hop;
-
-    for (let i = 0; i < steamPuffs.length; i++) {
-      const sp = steamPuffs[i];
-      const p = (timeSec * 0.65 + sp.phase) % 1.0;
-      sp.mesh.position.set(
-        riceState.pos.x + Math.sin(timeSec * 2.4 + i * 2.0) * 0.15,
-        0.82 + p * 0.85,
-        riceState.pos.z + Math.cos(timeSec * 2.0 + i * 2.0) * 0.15
-      );
-      sp.mesh.scale.setScalar((1.0 - p) * 0.9 + 0.12);
-    }
 
     for (let i = sparkles.length - 1; i >= 0; i--) {
       const sk = sparkles[i];
@@ -408,6 +526,12 @@ export function createWorld(worldScene, charScene, mats) {
 
   return {
     worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles,
-    ballState, cushionState, riceState, spawnRiceSparkles, setMode, setEvening, updateProps,
+    ballState, cushionState, riceState, spawnRiceSparkles, setMode, setWeather, updateProps, updateAmbient,
+    snowballReady, buildSnowman, resetBall() {
+      setBallRadius(BALL_RADIUS);
+      ballState.pos.set(2.8, BALL_RADIUS, 2.0);
+      ballState.vel.set(0, 0, 0);
+    },
+    get snowmanCount() { return snowmen.count; },
   };
 }
