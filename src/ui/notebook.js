@@ -1,0 +1,115 @@
+import { FINDS, FISH, PLAYS } from '../world/catalog.js?v=1';
+
+const STORAGE_KEY = 'ganadi.notebook.v1';
+
+// 見つけた遊びと、ひろったもの・つれたものをこのブラウザに残す。
+function loadRecord() {
+  const record = { plays: {}, finds: {}, fish: {} };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    for (const { id } of PLAYS) {
+      if (Number.isFinite(saved.plays?.[id])) record.plays[id] = saved.plays[id];
+    }
+    for (const { id } of FINDS) {
+      const count = saved.finds?.[id];
+      if (Number.isInteger(count) && count > 0) record.finds[id] = count;
+    }
+    for (const { id } of FISH) {
+      const entry = saved.fish?.[id];
+      if (Number.isInteger(entry?.count) && entry.count > 0) {
+        record.fish[id] = { count: entry.count, best: Number.isFinite(entry.best) ? entry.best : 0 };
+      }
+    }
+  } catch { /* 読めないときは新しい帳面から始める。 */ }
+  return record;
+}
+
+export function createNotebook() {
+  const dialog = document.getElementById('notebook');
+  const note = document.getElementById('notebookNote');
+  const playList = document.getElementById('notebookPlays');
+  const findList = document.getElementById('notebookFinds');
+  const fishList = document.getElementById('notebookFish');
+  const record = loadRecord();
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
+    } catch { /* 保存できなくても、開いている間は記録が残る。 */ }
+  }
+
+  function item(icon, title, detail, done) {
+    const li = document.createElement('li');
+    li.className = done ? 'done' : 'todo';
+    const mark = document.createElement('span');
+    mark.className = 'notebook-icon';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = done ? icon : '？';
+    const text = document.createElement('span');
+    const name = document.createElement('b');
+    name.textContent = title;
+    const small = document.createElement('small');
+    small.textContent = detail;
+    text.append(name, small);
+    li.append(mark, text);
+    return li;
+  }
+
+  function render() {
+    const found = PLAYS.filter(({ id }) => record.plays[id]).length;
+    const kinds = FINDS.filter(({ id }) => record.finds[id]).length + FISH.filter(({ id }) => record.fish[id]).length;
+    note.textContent = `見つけたあそび ${found} / ${PLAYS.length}　・　あつめたもの ${kinds} / ${FINDS.length + FISH.length} 種類`;
+    playList.replaceChildren(...PLAYS.map(({ id, icon, name, hint }) => {
+      const at = record.plays[id];
+      return item(icon, name, at ? new Date(at).toLocaleDateString('ja-JP') : hint, Boolean(at));
+    }));
+    findList.replaceChildren(...FINDS.map(({ id, icon, name }) => {
+      const count = record.finds[id];
+      return item(icon, count ? name : '？？？', count ? `${count}こ` : 'どこかに落ちているかも', Boolean(count));
+    }));
+    fishList.replaceChildren(...FISH.map(({ id, icon, name, max }) => {
+      const entry = record.fish[id];
+      const size = entry && max ? `　いちばん大きい ${entry.best}cm` : '';
+      return item(icon, entry ? name : '？？？', entry ? `${entry.count}ひき${size}` : '池でつれるかも', Boolean(entry));
+    }));
+  }
+
+  document.getElementById('notebookClose').onclick = () => dialog.close();
+
+  return {
+    // はじめての遊びなら、その遊びの情報を返す。
+    stamp(id) {
+      const play = PLAYS.find((entry) => entry.id === id);
+      if (!play || record.plays[id]) return null;
+      record.plays[id] = Date.now();
+      save();
+      if (dialog.open) render();
+      return play;
+    },
+    addFind(id) {
+      const find = FINDS.find((entry) => entry.id === id);
+      if (!find) return null;
+      record.finds[id] = (record.finds[id] || 0) + 1;
+      save();
+      return { ...find, count: record.finds[id], first: record.finds[id] === 1 };
+    },
+    addFish(id, size) {
+      const fish = FISH.find((entry) => entry.id === id);
+      if (!fish) return null;
+      const entry = record.fish[id] || { count: 0, best: 0 };
+      const best = size > entry.best;
+      entry.count += 1;
+      entry.best = Math.max(entry.best, size);
+      record.fish[id] = entry;
+      save();
+      return { ...fish, count: entry.count, first: entry.count === 1, best: best && entry.count > 1 };
+    },
+    has(id) { return Boolean(record.plays[id]); },
+    get empty() { return !Object.keys(record.plays).length; },
+    open() {
+      render();
+      dialog.showModal();
+    },
+    get isOpen() { return dialog.open; },
+  };
+}

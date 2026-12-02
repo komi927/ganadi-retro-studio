@@ -1,5 +1,5 @@
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=3';
+import { playSfx } from '../audio.js?v=4';
 
 // Circle against tree trunks and oriented boxes. Resolve along the closest face
 // when a spawn or an existing saved position starts inside the obstacle.
@@ -34,7 +34,7 @@ export function resolveGroundContact(pos, obstacles, radius = .55, limit = WORLD
   }
 }
 
-export function createWorldInteractions(world, setBubble) {
+export function createWorldInteractions(world, setBubble, onEvent = () => {}) {
   const { obstacles, ballState, cushionState, riceState, spawnRiceSparkles } = world;
 
   function interactWithWorld(ch, dt, isPlayer) {
@@ -56,7 +56,10 @@ export function createWorldInteractions(world, setBubble) {
       ch.vel.y = 11.4;
       ch.onGround = false;
       cushionState.squash = 1.0;
-      if (isPlayer) playSfx('boing');
+      if (isPlayer) {
+        playSfx('boing');
+        onEvent('cushion', ch);
+      }
     }
 
     // Kick Red Beach Ball
@@ -92,6 +95,7 @@ export function createWorldInteractions(world, setBubble) {
           spawnRiceSparkles(riceState.pos);
           setBubble('もぐ もぐ', 2.2);
           playSfx('eat');
+          onEvent('rice', ch);
         }
       } else if (!isPlayer && ch.onGround && Math.random() < dt * 2.5) {
         ch.vel.y = 5.5;
@@ -134,8 +138,15 @@ export function movePlayer(player, appState, dt) {
 
     const baseSpd = player.quadMode ? 5.1 : 4.2;
     const spd = sprinting ? baseSpd * 1.68 : baseSpd * moveMag;
-    player.vel.x = wx * spd;
-    player.vel.z = wz * spd;
+    if (player.onIce) {
+      // 凍った池の上では、ゆっくり加速してつるつるすべる。
+      const grip = Math.min(1, dt * 2.2);
+      player.vel.x += (wx * spd - player.vel.x) * grip;
+      player.vel.z += (wz * spd - player.vel.z) * grip;
+    } else {
+      player.vel.x = wx * spd;
+      player.vel.z = wz * spd;
+    }
 
     const targetYaw = Math.atan2(wx, wz);
     let dy = targetYaw - player.yaw;
@@ -143,7 +154,8 @@ export function movePlayer(player, appState, dt) {
     while (dy < -Math.PI) dy += Math.PI * 2;
     player.yaw += dy * Math.min(1, dt * 14);
   } else {
-    const damp = Math.pow(0.001, dt);
+    // 地面ではすぐ止まる。空中（ぶらんこから飛んだときなど）と氷の上では勢いが残る。
+    const damp = Math.pow(player.onIce ? .45 : (player.onGround ? 0.001 : .55), dt);
     player.vel.x *= damp;
     player.vel.z *= damp;
   }

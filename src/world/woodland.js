@@ -1,5 +1,10 @@
 import { THREE } from '../three.js';
 import { WORLD_HALF as HALF } from '../math.js?v=3';
+import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
+import { ISLET, PIER, POND, STONES, STONE_SHORE } from './pond.js?v=1';
+
+// 広場の東、プラザから見える芝生に立つ、ぶらんこの大きな木。
+export const SWING = { x: 9.6, z: 2.4, yaw: 0 };
 
 // Local +Z faces the plaza. One hiding place uses the landmark itself, the other a nearby prop.
 const landmarks = [
@@ -24,8 +29,11 @@ export function placePoint(place, x, z) {
 
 // Snow keeps the original checker so the plaza still reads as the same lawn.
 const MEADOW = {
-  grass: { light: '#bdf0b5', dark: '#a8e4a0', edge: '#cdbf91', path: '#eddbb2', worn: '125, 139, 87' },
-  snow: { light: '#eaf0f7', dark: '#dce5f0', edge: '#bdb6ab', path: '#d6d0c6', worn: '112, 130, 160' },
+  grass: { light: '#bdf0b5', dark: '#a8e4a0', edge: '#cdbf91', path: '#eddbb2', worn: '125, 139, 87',
+    shore: '#d8cc9e', water: '#86c7e0', deep: '#6fb3d3', glint: '#b7e3f0' },
+  // 雪の日は池が凍り、すべれる氷になる。
+  snow: { light: '#eaf0f7', dark: '#dce5f0', edge: '#bdb6ab', path: '#d6d0c6', worn: '112, 130, 160',
+    shore: '#d3d2cb', water: '#cfe3ee', deep: '#bcd6e6', glint: '#eef6fa' },
 };
 
 function paintMeadow(places, palette) {
@@ -65,6 +73,15 @@ function paintMeadow(places, palette) {
     ctx.lineWidth = width;
     ctx.stroke(path);
   }
+  // テント脇の道から、池の桟橋へ下りる細い小道。
+  const pondPath = new Path2D();
+  pondPath.moveTo(-10.9, 11.1);
+  pondPath.quadraticCurveTo(-16.4, 11.6, PIER.x, PIER.z0 - .2);
+  for (const [width, color] of [[1.55, palette.edge], [1.35, palette.path]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke(pondPath);
+  }
   // A soft patch of worn grass grounds each landmark without mottling the whole meadow.
   for (const place of places) {
     ctx.save();
@@ -77,6 +94,34 @@ function paintMeadow(places, palette) {
     ctx.fillStyle = shade;
     ctx.fillRect(-1, -1, 2, 2);
     ctx.restore();
+  }
+  // ぶらんこの下は、こいだ足で芝が少しすり減っている。
+  ctx.save();
+  ctx.translate(SWING.x - 1.7, SWING.z);
+  ctx.scale(2.2, 2.6);
+  const worn = ctx.createRadialGradient(0, 0, .1, 0, 0, 1);
+  worn.addColorStop(0, `rgba(${palette.worn}, .32)`);
+  worn.addColorStop(1, `rgba(${palette.worn}, 0)`);
+  ctx.fillStyle = worn;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  // 池：砂利の岸、水面、深いところ、光る筋。
+  const ellipse = (grow, color, dx = 0, dz = 0, scale = 1) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(POND.x + dx, POND.z + dz, (POND.rx + grow) * scale, (POND.rz + grow) * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  ellipse(.42, palette.shore);
+  ellipse(0, palette.water);
+  ellipse(-1.2, palette.deep, .35, .3, .82);
+  ctx.strokeStyle = palette.glint;
+  ctx.lineWidth = .16;
+  for (const [x, z, w] of [[-20.2, 18.4, 1.2], [-16.3, 20.9, .9], [-19.0, 22.2, .7]]) {
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, z);
+    ctx.lineTo(x + w / 2, z);
+    ctx.stroke();
   }
   return canvas;
 }
@@ -150,6 +195,29 @@ export function buildWoodland(parent) {
       part('cone',leaf,x,2.34*scale,z,2.7*scale,2.9*scale,2.7*scale);
       part('cone','#81b47b',x,3.32*scale,z,2.05*scale,2.65*scale,2.05*scale,.02,.32);
     }
+  }
+  // 果樹園の木は、ゆらせるように一本ずつ別の形にする。りんごは別に実らせる。
+  const fruitTrees = [];
+  function fruitTree(x, z, scale) {
+    const place = origin;
+    const base = placePoint(place, x, z);
+    solid(x, z, .7 * scale, .7 * scale);
+    const data = { positions: [], colors: [], snowColors: [] };
+    origin = { x: 0, z: 0, yaw: place.yaw }; bucket = data;
+    part('hip', bark, 0, 1.05 * scale, 0, .62 * scale, 2.1 * scale, .64 * scale);
+    part('crown', '#84ad60', 0, 2.65 * scale, 0, 3.35 * scale, 2.65 * scale, 2.85 * scale);
+    // りんごは葉のかたまりの表面に半分出して実らせる（中に埋もれると見えない）。
+    const crownY = 2.65 * scale, axes = [1.6 * scale, 1.27 * scale, 1.36 * scale];
+    const apples = [[-.8, 2.5, .96], [.61, 2.73, 1.16], [.96, 2.29, -.3], [-.4, 3.35, -.7], [1.1, 2.7, .55]].map(([dx, dy, dz]) => {
+      const spot = placePoint(origin, dx * scale, dz * scale);
+      spot.y = dy * scale - crownY;
+      const reach = 1.02 / Math.hypot(spot.x / axes[0], spot.y / axes[1], spot.z / axes[2]);
+      spot.multiplyScalar(reach);
+      spot.y += crownY;
+      return spot;
+    });
+    origin = place; bucket = null;
+    fruitTrees.push({ x: base.x, z: base.z, scale, data, apples });
   }
   function crate(x,y,z,w=1.15) {
     part('box',honey,x,y+.51,z,w,1.02,1);
@@ -241,8 +309,8 @@ export function buildWoodland(parent) {
         });
         solid(0,0,3.55,1.85); break;
       case 'orchard':
-        tree(-1.5, -.5, 1.18, true);
-        tree(1.7, -1.2, .88, true);
+        fruitTree(-1.5, -.5, 1.18);
+        fruitTree(1.7, -1.2, .88);
         for(const x of [-1.98,-1.37]) part('box',wood,x,1.25,.87,.09,2.6,.09,-.33);
         for(let i=0;i<6;i++) part('box',honey,-1.675,.27+i*.36,1.2-i*.12,.69,.085,.09);
         solid(-1.65,.93,.75,.45); break;
@@ -290,6 +358,55 @@ export function buildWoodland(parent) {
   ]) {
     tree(x, z, scale);
   }
+
+  // ---- ひだまり池：桟橋、飛び石、小島、岸の石、がま、はすの葉 ----
+  origin = { x: 0, z: 0, yaw: 0 };
+  const deckLength = PIER.z1 - PIER.z0;
+  for (let i = 0; i < 6; i++) {
+    part('box', i % 2 ? honey : '#e2b77c', PIER.x, .075, PIER.z0 + .24 + i * (deckLength - .3) / 5, PIER.hw * 2, .07, .4);
+  }
+  for (const side of [-1, 1]) {
+    part('box', wood, PIER.x + side * (PIER.hw - .05), .035, (PIER.z0 + PIER.z1) / 2, .1, .07, deckLength);
+    part('box', wood, PIER.x + side * (PIER.hw - .02), .24, PIER.z1 - .12, .12, .5, .12);
+  }
+  sheltered(.7, () => {
+    for (const { x, z, r } of STONES) part('crown', '#aab2a4', x, .015, z, r * 2, .13, r * 1.9);
+    part('crown', '#c9c3b1', STONE_SHORE.x, .01, STONE_SHORE.z, .9, .1, .8);
+  });
+  part('crown', '#8cbd70', ISLET.x, -.06, ISLET.z, ISLET.r * 2.1, .44, ISLET.r * 2);
+  part('box', '#d9b25f', ISLET.x + .35, .2, ISLET.z - .3, .06, .3, .06);
+  for (const [x, z, sx, sz] of [
+    [-14.1, 18.6, .7, .55], [-14.5, 21.6, .55, .5], [-17.4, 23.5, .8, .5], [-21.9, 22.9, .6, .55],
+    [-23.4, 20.2, .55, .7], [-20.9, 16.4, .7, .5], [-15.3, 16.9, .5, .45],
+  ]) {
+    part('rock', '#a2aa9b', x, .12, z, sx, .36, sz);
+    obstacles.push({ x, z, r: Math.max(sx, sz) * .5 });
+  }
+  for (const [cx, cz, count] of [[-14.2, 20.2, 5], [-22.7, 21.9, 4], [-19.6, 16.4, 4], [-16.0, 23.1, 3]]) {
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4, rr = .22 + (i % 2) * .16;
+      const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr, h = .85 + (i % 3) * .2;
+      part('box', '#6d9f58', x, h / 2, z, .05, h, .05, Math.sin(a) * .08, 0, Math.cos(a) * .08);
+      if (i % 2 === 0) part('box', '#8b5d3b', x, h + .1, z, .09, .26, .09);
+    }
+  }
+  sheltered(.5, () => {
+    for (const [x, z, size] of [[-19.9, 18.7, .62], [-16.0, 19.6, .5], [-18.4, 22.0, .7], [-20.6, 22.8, .45], [-15.8, 21.3, .55]]) {
+      part('barrel', '#6fae6a', x, .03, z, size, .025, size * .92);
+    }
+  });
+
+  // ---- ぶらんこの木（幹・枝・葉）。ぶらんこ自体は動くので別に作る。 ----
+  const swingTree = { positions: [], colors: [], snowColors: [] };
+  origin = { x: 0, z: 0, yaw: SWING.yaw }; bucket = swingTree;
+  part('hip', bark, 0, 1.65, 0, .82, 3.3, .84);
+  part('barrel', bark, -1.6, 3.3, 0, .32, 3.5, .32, 0, 0, Math.PI / 2);
+  part('crown', '#6aa765', .25, 4.85, 0, 4.4, 2.9, 3.8);
+  part('crown', '#7fb86f', -2.4, 4.3, .15, 2.7, 1.8, 2.4);
+  part('crown', '#5f9c5d', 1.05, 4.35, -.7, 2.4, 1.7, 2.2);
+  origin = { x: 0, z: 0, yaw: 0 }; bucket = null;
+  obstacles.push({ x: SWING.x, z: SWING.z, r: .55 });
+
   const palettes = [];
   for(const {positions,colors,snowColors} of tiles.values()){
     const g=new THREE.BufferGeometry();
@@ -300,6 +417,59 @@ export function buildWoodland(parent) {
     const mesh=new THREE.Mesh(g,meshMaterial);
     parent.add(mesh); meshes.push(mesh); palettes.push({ geometry: g, grass, snow });
   }
+  function bakedMesh({ positions, colors, snowColors }, at) {
+    const g = new THREE.BufferGeometry();
+    const grass = new THREE.Float32BufferAttribute(colors, 3), snow = new THREE.Float32BufferAttribute(snowColors, 3);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('color', grass);
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, meshMaterial);
+    const pivot = new THREE.Group();
+    pivot.position.set(at.x, 0, at.z);
+    pivot.add(mesh);
+    parent.add(pivot);
+    meshes.push(mesh);
+    palettes.push({ geometry: g, grass, snow });
+    return pivot;
+  }
+  const appleMaterial = createCelMaterial('#EE6A52', '#CF4B3C', '#9F3430');
+  const appleGeometry = ensureFlatNormalAttribute(new THREE.IcosahedronGeometry(.19, 0), true);
+  for (const tree of fruitTrees) {
+    tree.pivot = bakedMesh(tree.data, tree);
+    delete tree.data;
+    // 枝に実るりんご。落ちたら、しばらくしてまた実る。
+    tree.apples = tree.apples.map((spot) => {
+      const apple = new THREE.Mesh(appleGeometry, appleMaterial);
+      apple.position.copy(spot);
+      apple.scale.set(1, 1.08, 1);
+      tree.pivot.add(apple);
+      return { mesh: apple, spot, grown: 1 };
+    });
+  }
+  const swingPivot = bakedMesh(swingTree, SWING);
+  const ropeMaterial = createCelMaterial('#E8D4AE', '#C9B085', '#9C845E');
+  const seatMaterial = createCelMaterial('#D7A673', '#B07E52', '#875D3B');
+  const ropeGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.05, 1, .05).translate(0, -.5, 0), true);
+  const seatGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.7, .07, .34), true);
+  const ROPE = 2.42;
+  const seats = [-1.05, -2.2].map((along) => {
+    const hinge = new THREE.Group();
+    hinge.position.set(along, 3.24, 0);
+    swingPivot.add(hinge);
+    for (const side of [-1, 1]) {
+      const rope = new THREE.Mesh(ropeGeometry, ropeMaterial);
+      rope.position.x = side * .3;
+      rope.scale.y = ROPE;
+      hinge.add(rope);
+    }
+    const plank = new THREE.Mesh(seatGeometry, seatMaterial);
+    plank.position.y = -ROPE;
+    hinge.add(plank);
+    const rest = new THREE.Vector3(SWING.x + along, 3.24 - ROPE, SWING.z);
+    obstacles.push({ x: rest.x, z: rest.z, r: .36 });
+    return { hinge, plank, rest, angle: 0, speed: 0, rope: ROPE };
+  });
+
   const sails = new THREE.BufferGeometry();
   sails.setAttribute('position',new THREE.Float32BufferAttribute(rotor.positions,3));
   sails.setAttribute('color',new THREE.Float32BufferAttribute(rotor.colors,3));
@@ -314,7 +484,8 @@ export function buildWoodland(parent) {
 
   const meadows = { grass: paintMeadow(places, MEADOW.grass), snow: paintMeadow(places, MEADOW.snow) };
   const woodland = {
-    places, obstacles, meshes, meadows, meadow: meadows.grass, millRotor,
+    places, obstacles, meshes, meadows, meadow: meadows.grass, millRotor, fruitTrees,
+    swing: { x: SWING.x, z: SWING.z, pivot: swingPivot, seats },
     setSnow(on) {
       woodland.meadow = on ? meadows.snow : meadows.grass;
       for (const { geometry, grass, snow } of palettes) geometry.setAttribute('color', on ? snow : grass);
