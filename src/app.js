@@ -19,7 +19,7 @@ import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
 import { canShareImages, shareImage } from './export/share.js?v=1';
 import { createPrefsStore } from './prefs.js?v=1';
-import { bindControls } from './input/controls.js?v=2';
+import { bindControls } from './input/controls.js?v=3';
 import { createMenus, isCompactViewport } from './ui/menus.js?v=2';
 
 function initApp() {
