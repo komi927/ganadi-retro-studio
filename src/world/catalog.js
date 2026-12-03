@@ -24,6 +24,22 @@ export const PLAYS = [
   { id: 'photo', icon: '📸', name: '記念写真', hint: '「撮影」でゴンニョンイに撮ってもらおう' },
   { id: 'snowman', icon: '⛄', name: 'ゆきガナディ', hint: '雪の日に、雪玉を転がして大きくしよう' },
   { id: 'napHunt', icon: '🔎', name: 'かくれんぼ', hint: '広場メニューの「かくれんぼ」で見つけよう' },
+  // 雨の日
+  { id: 'puddle', icon: '🌧️', name: 'みずたまり ぴちゃぴちゃ', hint: 'ガナディで、雨の日の水たまりをふんでみよう' },
+  { id: 'puddleHop', icon: '💧', name: 'みずたまりを ぴょん', hint: 'ゴニャニで、雨の日の水たまりへ歩いていこう' },
+  { id: 'shakeOff', icon: '🫧', name: 'ぶるぶるっ', hint: 'ガナディで、雨の中しばらく立っていると…' },
+  { id: 'umbrella', icon: '☂️', name: 'あいあいがさ', hint: '雨の日に、二匹でならんで立ち止まろう' },
+  { id: 'frog', icon: '🐸', name: 'かえるが ぴょこん', hint: '雨の日の水辺で、じっとしてみよう' },
+  { id: 'snail', icon: '🐌', name: 'かたつむり', hint: '雨の日に、岩や木の根もとをさがそう' },
+  { id: 'rainbow', icon: '🌈', name: '雨あがりのにじ', hint: 'しばらく雨をふらせてから、やませてみよう' },
+  // それぞれのくせ
+  { id: 'boxCat', icon: '📦', name: 'ぴったりの箱', hint: 'ゴニャニで、広場の段ボールに入ってみよう' },
+  { id: 'boxDog', icon: '📦', name: '箱がとれない', hint: 'ガナディで、広場の段ボールに入ってみよう' },
+  { id: 'dig', icon: '🕳️', name: 'ほりほり', hint: '土がもこもこ動いているところを、ほってみよう' },
+  { id: 'mole', icon: '👋', name: 'もぐらに ばったり', hint: 'あちこち、ほってみると…' },
+  { id: 'scratch', icon: '🪵', name: 'つめとぎ', hint: 'ゴニャニで、木の幹のそばに行ってみよう' },
+  { id: 'campfire', icon: '🔥', name: 'たき火', hint: '池の東のたき火で、ひと休みしよう' },
+  { id: 'yakiimo', icon: '🍠', name: 'やきいも', hint: 'ほって見つけたおいもを、たき火で焼こう' },
 ];
 
 export const FINDS = [
@@ -35,6 +51,24 @@ export const FINDS = [
   { id: 'apple', icon: '🍎', name: 'りんご' },
   { id: 'berry', icon: '🍓', name: '木いちご' },
   { id: 'wheat', icon: '🌾', name: '小麦の穂' },
+  { id: 'mushroom', icon: '🍄', name: 'きのこ' },
+  { id: 'bone', icon: '🦴', name: 'ほね' },
+  { id: 'potato', icon: '🍠', name: 'さつまいも' },
+  { id: 'marble', icon: '🔮', name: 'ビー玉' },
+  { id: 'coin', icon: '🪙', name: 'むかしのコイン' },
+  { id: 'letter', icon: '💌', name: 'びんの手紙' },
+];
+
+// 土の中から出てくる「びんの手紙」。だれが書いたのかは、わからない。
+export const LETTERS = [
+  '池の小島には、いつも四つ葉があるんだって。',
+  '雨がやんだら、空を見上げてみて。',
+  '夕方の水辺では、じっとしているとホタルが来るよ。',
+  'ぶらんこは、思いきりこいでから とびおりるのがコツ。',
+  '井戸に向かって、いろんな顔で声をかけてみて。',
+  'たき火で焼いたおいもは、はんぶんこがいちばん。',
+  '雪の日の池は、つるつるすべるらしい。',
+  '段ボールを見ると、入りたくなる子がいるみたい。',
 ];
 
 // 大きさは cm。weight が大きいほどよくつれる。

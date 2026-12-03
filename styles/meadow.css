@@ -146,6 +146,41 @@
 .notebook-list b { display: block; font-size: 12.5px; line-height: 1.3; }
 .notebook-list small { display: block; font-size: 11px; line-height: 1.35; color: #5f6b5c; }
 .notebook-list li.todo small { color: #858b7f; }
+/* ほり出した手紙。便せんのように一行ずつ */
+.notebook-letters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: letter;
+  display: grid;
+  gap: 6px;
+}
+.notebook-letters li {
+  counter-increment: letter;
+  position: relative;
+  padding: 8px 10px 8px 34px;
+  border-radius: 12px;
+  border: 1.5px solid #e6d3ae;
+  background: repeating-linear-gradient(#fffdf6 0 21px, #f1e6cf 21px 22px);
+  font-size: 12.5px;
+  line-height: 22px;
+  color: #4a3f2c;
+}
+.notebook-letters li::before {
+  content: '💌';
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.notebook-letters li.empty {
+  background: #f5f3ea;
+  border-style: dashed;
+  border-color: #c9d6c2;
+  color: #858b7f;
+}
+.notebook-letters li.empty::before { content: '？'; color: #a3a89a; font-weight: 800; }
 @media (max-width: 380px) {
   #notebook { padding-inline: 10px; }
   #notebook header { margin-inline: -10px; padding-inline: 10px; }

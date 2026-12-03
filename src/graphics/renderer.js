@@ -59,6 +59,7 @@ export function createRenderPipeline(viewportWrap, canvas) {
       uOutlineOn:    { value: 0.0 },
       uOutlineColor: { value: new THREE.Vector3(0.133, 0.145, 0.196) }, // #222532
       uEvening:      { value: 0.0 },
+      uRain:         { value: 0.0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -74,6 +75,7 @@ export function createRenderPipeline(viewportWrap, canvas) {
       uniform float uOutlineOn;
       uniform vec3 uOutlineColor;
       uniform float uEvening;
+      uniform float uRain;
       varying vec2 vUv;
 
       void main() {
@@ -88,6 +90,9 @@ export function createRenderPipeline(viewportWrap, canvas) {
         }
         // MSAAで解決した手前側のRGBには、画素を占める割合がすでに掛かっている。
         vec3 color = charCol.rgb + background * (1.0 - charCol.a);
+        // 雨の日は色が少しくすんで、青みがかる。
+        vec3 rainy = mix(color, vec3(dot(color, vec3(.299, .587, .114))), .2) * vec3(.93, .96, 1.0);
+        color = mix(color, rainy, uRain);
         vec3 evening = color * vec3(1.01, 0.92, 0.89) + vec3(0.032, 0.012, 0.027);
         gl_FragColor = vec4(mix(color, evening, uEvening), 1.0);
       }
@@ -215,6 +220,10 @@ export function createRenderPipeline(viewportWrap, canvas) {
     },
     setEvening(enabled) {
       compositeMat.uniforms.uEvening.value = enabled ? 1 : 0;
+    },
+    // amount は 0〜1。雨が強くなるにつれて少しずつくすませる。
+    setRain(amount) {
+      compositeMat.uniforms.uRain.value = amount;
     },
     isContextLost() {
       return renderer.getContext().isContextLost();

@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { playSfx } from '../audio.js?v=4';
+import { playSfx } from '../audio.js?v=5';
 import { applyGlowBlending } from './snowfall.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
@@ -447,10 +447,11 @@ export function createCritters({ parent, flowerPatches, birdSpots, fireflyZones,
       updateBirds(dt, time, actors, listener);
       updateFireflies(dt, time, actors);
     },
-    setWeather({ evening, snow }) {
-      state.evening = evening && !snow;
-      state.day = !evening && !snow;
-      state.birds = true;
+    // 雨の日は、ちょうちょもすずめもホタルも雨宿りをしている。
+    setWeather({ evening, snow, rain = false }) {
+      state.evening = evening && !snow && !rain;
+      state.day = !evening && !snow && !rain;
+      state.birds = !rain;
       state.snow = snow;
     },
     // かくれんぼや遊びの演出の間は、キャラの視線を返す。

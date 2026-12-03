@@ -1,4 +1,4 @@
-import { FINDS, FISH, PLAYS } from '../world/catalog.js?v=1';
+import { FINDS, FISH, LETTERS, PLAYS } from '../world/catalog.js?v=2';
 
 const STORAGE_KEY = 'ganadi.notebook.v1';
 
@@ -30,6 +30,7 @@ export function createNotebook() {
   const playList = document.getElementById('notebookPlays');
   const findList = document.getElementById('notebookFinds');
   const fishList = document.getElementById('notebookFish');
+  const letterList = document.getElementById('notebookLetters');
   const record = loadRecord();
 
   function save() {
@@ -72,6 +73,22 @@ export function createNotebook() {
       const size = entry && max ? `　いちばん大きい ${entry.best}cm` : '';
       return item(icon, entry ? name : '？？？', entry ? `${entry.count}ひき${size}` : '池でつれるかも', Boolean(entry));
     }));
+    // ほり出した「びんの手紙」は、読んだ順に並べる。
+    if (letterList) {
+      const read = Math.min(record.finds.letter || 0, LETTERS.length);
+      const letters = LETTERS.slice(0, read).map((text) => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        return li;
+      });
+      if (!letters.length) {
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = 'まだ一通もない。どこかに埋まっているかも';
+        letters.push(li);
+      }
+      letterList.replaceChildren(...letters);
+    }
   }
 
   document.getElementById('notebookClose').onclick = () => dialog.close();
@@ -105,6 +122,9 @@ export function createNotebook() {
       return { ...fish, count: entry.count, first: entry.count === 1, best: best && entry.count > 1 };
     },
     has(id) { return Boolean(record.plays[id]); },
+    count(id) { return record.finds[id] || 0; },
+    // 何通目の手紙か（8通をこえたら、はじめからくり返す）。
+    letter(count) { return LETTERS[(Math.max(1, count) - 1) % LETTERS.length]; },
     get empty() { return !Object.keys(record.plays).length; },
     open() {
       render();

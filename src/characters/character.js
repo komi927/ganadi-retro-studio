@@ -2,12 +2,15 @@ import { THREE } from '../three.js';
 import { S, RAD, clamp } from '../math.js';
 import { HEAD_LOCAL_CY, HEAD_PIVOT_Y, HEAD_RY, FLOOR_POSES } from './design.js';
 import { getFaceMaterial } from './faces.js?v=9';
-import { groundShadowHex } from '../world/atmosphere.js?v=1';
+import { groundShadowHex } from '../world/atmosphere.js?v=2';
 import { applyGlowBlending } from '../world/snowfall.js?v=1';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 
 // 遊びの最中のしぐさは、4足歩きでも2足の体で見せる。
-const ACTIVITY_POSES = new Set(['peek', 'push', 'fish', 'swing', 'bonk', 'swat', 'shake']);
+const ACTIVITY_POSES = new Set([
+  'peek', 'push', 'fish', 'swing', 'bonk', 'swat', 'shake',
+  'dig', 'startle', 'scratch', 'boxhead', 'logsit', 'roast', 'pawshake',
+]);
 const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek', ...ACTIVITY_POSES]);
 const BREATH_LIFE = 1.15;
 // 何もしないで立っていると、それぞれの性格のしぐさをする。
@@ -15,7 +18,14 @@ const FIDGETS = {
   ganadi: [['sniff', 1.9], ['chase', 2.5], ['yawn', 1.7], ['look', 2.3]],
   gonyani: [['groom', 2.4], ['flick', 1.5], ['yawn', 1.6], ['look', 2.0]],
 };
-const LOOK_POSES = new Set(['idle', 'sit', 'perch', 'stare', 'wary', 'fish', 'swing', 'peek', 'fidget']);
+const LOOK_POSES = new Set(['idle', 'sit', 'perch', 'stare', 'wary', 'fish', 'swing', 'peek', 'fidget', 'logsit', 'roast', 'dig']);
+// 雨の日のゴニャニは、この姿勢の間だけ左手でかさをさす。
+const UMBRELLA_POSES = new Set(['idle', 'walk', 'run', 'jump', 'stare', 'wary', 'sit', 'fidget']);
+const UMBRELLA_ARM = { p: -1.72, z: -.08 };
+const umbrellaHand = new THREE.Vector3();
+const umbrellaTop = new THREE.Vector3();
+const umbrellaLocal = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 let breathTexture = null;
 const mouth = new THREE.Vector3();
 const rodTipLocal = new THREE.Vector3();
@@ -373,6 +383,14 @@ export class StudioCharacter {
     this.spinOffset = 0;
     this.evening = false;
     this.snow = false;
+    // 雨の日。屋根や木の下（sheltered）では、かさを閉じる。
+    this.rain = false;
+    this.sheltered = false;
+    this.umbrellaHold = 0;
+    // かさに入れてあげる相手の位置と、どれだけ傾けるか（0〜1）。
+    this.umbrellaShare = null;
+    this.umbrellaLean = 0;
+    this.frog = null;
     this.floorPose = false;
     this.renderPose = 'idle';
     this.animPhase = Math.random() * 10;
@@ -472,10 +490,110 @@ export class StudioCharacter {
     this.rodGroup.visible = visible;
   }
 
+  // やきいもの枝。右手に持って、先を火の上へ出す。先には遊びの側がおいもをつける。
+  setStick(visible) {
+    if (!this.stickGroup) {
+      if (!visible) return null;
+      this.stickGroup = new THREE.Group();
+      this.stickGroup.position.set((this.isGonyani ? .6 : 1.1) * S, -6.6 * S, .9 * S);
+      const stick = new THREE.Mesh(
+        ensureFlatNormalAttribute(new THREE.CylinderGeometry(.012, .018, 1, 5).translate(0, .5, 0), true),
+        createCelMaterial('#A87B52', '#87603E', '#5F432B'),
+      );
+      stick.name = 'Roasting_Stick';
+      stick.scale.y = 1.28;
+      // 腕を前へ出すと、枝の先が少し下がって火の上にくる。
+      stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, -.12).normalize());
+      this.stickTip = new THREE.Object3D();
+      this.stickTip.position.set(0, 1, 0);
+      stick.add(this.stickTip);
+      this.stickGroup.add(stick);
+      this.armRPivot.add(this.stickGroup);
+    }
+    this.stickGroup.visible = visible;
+    return this.stickTip;
+  }
+
   getRodTip(target) {
     if (!this.rodTip) return this.getHeadTopWorldPos(target);
     this.root.updateMatrixWorld(true);
     return this.rodTip.getWorldPosition(target);
+  }
+
+  // 雨の日のかさ。柄は手から、かさは頭の上で水平に開く。使うときに初めて作る。
+  ensureUmbrella() {
+    if (this.umbrellaGroup) return;
+    const cel = (geometry) => ensureFlatNormalAttribute(geometry, true);
+    const group = new THREE.Group();
+    group.name = 'Umbrella';
+    const shaft = new THREE.Mesh(
+      cel(new THREE.CylinderGeometry(.016, .016, 1, 5).translate(0, .5, 0)),
+      createCelMaterial('#8A7564', '#6E5B4D', '#4D3F36'),
+    );
+    shaft.name = 'Umbrella_Shaft';
+    const canopyGroup = new THREE.Group();
+    const top = new THREE.Mesh(cel(new THREE.ConeGeometry(.98, .36, 8, 1, true)), createCelMaterial('#FFD45E', '#F0B83E', '#C98E2B'));
+    top.name = 'Umbrella_Top';
+    top.position.y = .14;
+    const under = new THREE.Mesh(cel(new THREE.ConeGeometry(.95, .33, 8, 1, true)), createCelMaterial('#F6CB63', '#D9A546', '#A8792E'));
+    under.material.side = THREE.BackSide;
+    under.position.y = .12;
+    const tip = new THREE.Mesh(cel(new THREE.IcosahedronGeometry(.035, 0)), createCelMaterial('#8A7564', '#6E5B4D', '#4D3F36'));
+    tip.position.y = .34;
+    const grip = new THREE.Mesh(cel(new THREE.IcosahedronGeometry(.045, 0)), createCelMaterial('#C9774E', '#A85E3C', '#7C432B'));
+    shaft.add(grip);
+    this.umbrellaTipPoint = new THREE.Object3D();
+    this.umbrellaTipPoint.position.y = .38;
+    canopyGroup.add(top, under, tip, this.umbrellaTipPoint);
+    group.add(shaft, canopyGroup);
+    group.visible = false;
+    this.bodyGroup.add(group);
+    this.umbrellaGroup = group;
+    this.umbrellaShaft = shaft;
+    this.umbrellaCanopy = canopyGroup;
+  }
+
+  // 手の位置から頭の上のかさまで柄をのばす。相手がいれば、かさをそちらへ傾ける。
+  updateUmbrella(dt) {
+    if (!this.umbrellaGroup) return;
+    const u = this.umbrellaHold;
+    this.umbrellaGroup.visible = u > .03;
+    if (!this.umbrellaGroup.visible) return;
+    const share = this.umbrellaShare;
+    let leanGoal = 0;
+    if (share) {
+      const dx = share.x - this.pos.x, dz = share.z - this.pos.z;
+      const yaw = this.yaw + this.spinOffset;
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const sideX = dx * c - dz * s, sideZ = dx * s + dz * c;
+      const length = Math.hypot(sideX, sideZ) || 1;
+      this.umbrellaSideX = sideX / length;
+      this.umbrellaSideZ = sideZ / length;
+      leanGoal = share.amount ?? 1;
+    }
+    this.umbrellaLean += (leanGoal - this.umbrellaLean) * Math.min(1, dt * 4);
+    const lean = this.umbrellaLean;
+    const lx = (this.umbrellaSideX || 0) * lean, lz = (this.umbrellaSideZ || 0) * lean;
+    this.armLPivot.updateMatrix();
+    umbrellaHand.set(-.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armLPivot.matrix).multiplyScalar(this.bipedGroup.scale.x);
+    umbrellaTop.set(-.1 + lx * .5, 2.58 - lean * .06, .08 + lz * .5);
+    umbrellaLocal.subVectors(umbrellaTop, umbrellaHand);
+    const length = umbrellaLocal.length();
+    this.umbrellaShaft.position.copy(umbrellaHand);
+    this.umbrellaShaft.quaternion.setFromUnitVectors(UP, umbrellaLocal.divideScalar(length));
+    this.umbrellaShaft.scale.set(1, length, 1);
+    this.umbrellaShaft.children[0].scale.set(1, 1 / length, 1);
+    this.umbrellaCanopy.position.copy(umbrellaTop);
+    // 閉じたかさは細く、開くにつれて広がる。
+    const open = .22 + .78 * THREE.MathUtils.smoothstep(u, .1, 1);
+    this.umbrellaCanopy.scale.set(open, .8 + .2 * open, open);
+    this.umbrellaCanopy.rotation.set(lz * .32, 0, -lx * .32);
+  }
+
+  getUmbrellaTip(target) {
+    if (!this.umbrellaTipPoint || !this.umbrellaGroup?.visible) return this.getHeadCrownWorldPos(target);
+    this.root.updateMatrixWorld(true);
+    return this.umbrellaTipPoint.getWorldPosition(target);
   }
 
   setActivity(pose, extra = {}) {
@@ -493,14 +611,17 @@ export class StudioCharacter {
 
   // 遊びのあとなどに、決まったしぐさをさせる（あくび、けづくろい）。
   playFidget(type) {
-    const entry = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'].find(([kind]) => kind === type);
+    const entry = type === 'shake' ? ['shake', 1.25] : FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'].find(([kind]) => kind === type);
     if (!entry) return;
     this.fidget = { type, duration: entry[1], t: 0 };
     this.lastFidget = type;
   }
 
   startFidget() {
-    const options = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'].filter(([type]) => type !== this.lastFidget);
+    const base = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'];
+    // 雨にぬれたガナディは、ときどき体をぶるぶるっとふる。
+    const pool = this.rain && !this.sheltered && !this.isGonyani ? [...base, ['shake', 1.25], ['shake', 1.25]] : base;
+    const options = pool.filter(([type]) => type !== this.lastFidget);
     const [type, duration] = options[Math.floor(Math.random() * options.length)];
     this.lastFidget = type;
     this.fidget = { type, duration, t: 0 };
@@ -913,6 +1034,15 @@ export class StudioCharacter {
         headRoll = -.13 * ease;
         headYaw = -.16 * ease;
         if (k > .15 && k < .85) this.setFace('gonyani-sleep');
+      } else if (type === 'shake') {
+        // 雨にぬれて、体をぶるぶるっとふる。
+        const wobble = Math.sin(age * 32);
+        bodyRoll = wobble * .22 * ease;
+        headRoll = -wobble * .2 * ease;
+        earLFlap = .3 + wobble * .4 * ease;
+        earRFlap = .3 - wobble * .4 * ease;
+        tailWag = wobble * .6 * ease;
+        this.setFace('du');
       } else if (type === 'flick') {
         tailWag = Math.sin(age * 13) * .52 * ease;
         tailPitch = -.1 * ease;
@@ -1000,6 +1130,112 @@ export class StudioCharacter {
       earRFlap = .3 - wobble * .4 * amount;
       tailWag = wobble * .6 * amount;
       this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    } else if (pose === 'dig') {
+      // 前足で地面をほる。ガナディはいきおいよく、ゴニャニは片手でちょいちょい。
+      const age = this.activity.t;
+      const paw = Math.sin(age * (this.isGonyani ? 10 : 22));
+      bodyPitch = this.isGonyani ? .3 : .46;
+      bodyY = -.03;
+      headPitch = .3;
+      if (this.isGonyani) {
+        armRP = -1.0 + paw * .5;
+        armRZ = .1;
+        armLP = -.35;
+        armLZ = -.22;
+      } else {
+        armLP = -1.05 + paw * .7;
+        armRP = -1.05 - paw * .7;
+        armLZ = -.16;
+        armRZ = .16;
+      }
+      footLP = footRP = .3;
+      earLFlap = earRFlap = .24 + Math.abs(paw) * .12;
+      tailWag = Math.sin(age * (this.isGonyani ? 4 : 18)) * (this.isGonyani ? .2 : .55);
+      tailPitch = this.isGonyani ? -.15 : -.3;
+      if (this.isGonyani) this.setFace('gonyani-stare');
+    } else if (pose === 'startle') {
+      // びっくりして、両手を上げて後ろへ跳ぶ。
+      const k = Math.max(0, 1 - this.activity.t / 1.1);
+      armLP = armRP = -.6;
+      armLZ = -.2 - 1.2 * k;
+      armRZ = .2 + 1.2 * k;
+      bodyPitch = -.12 * k;
+      headPitch = -.1;
+      earLFlap = earRFlap = -.3;
+      tailPitch = -.25;
+      this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    } else if (pose === 'scratch') {
+      // 木の幹に前足をかけて、つめをとぐ。とぎ終わるころには目を細める。
+      const age = this.activity.t;
+      const stroke = Math.sin(age * 13);
+      bodyPitch = .2;
+      bodyY = .04;
+      armLP = -2.55 + stroke * .32;
+      armRP = -2.55 - stroke * .32;
+      armLZ = -.12;
+      armRZ = .12;
+      footLP = footRP = .1;
+      headPitch = -.06;
+      tailPitch = -.35;
+      tailWag = Math.sin(age * 3) * .15;
+      earLFlap = earRFlap = -.1;
+      if (this.isGonyani) this.setFace(age > .7 ? 'gonyani-sleep' : 'gonyani-stare');
+    } else if (pose === 'boxhead') {
+      // 頭にはまった段ボールを両手で持って、よたよた歩く。
+      const age = this.activity.t;
+      const step = Math.sin(age * 9);
+      armLP = armRP = -2.45;
+      armLZ = -.6;
+      armRZ = .6;
+      footLP = -step * .5;
+      footRP = step * .5;
+      bodyRoll = step * .08;
+      bodyY = Math.abs(step) * .02;
+      headRoll = Math.sin(age * 4.5) * .1;
+      tailWag = Math.sin(age * 12) * .45;
+      this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    } else if (pose === 'logsit' || pose === 'roast') {
+      // 丸太に腰かけて、足をぶらぶらさせる。やきいもの間は、右手で枝を火の上に出す。
+      const { hold = 0, blow = 0, chew = 0 } = this.activity;
+      bodyY = -.17;
+      headPitch = .06 + .12 * hold + .18 * blow;
+      headRoll = -.05;
+      armLP = armRP = -.74;
+      armLZ = .14;
+      armRZ = -.14;
+      footLP = -1.32 + Math.sin(t * .9) * .1;
+      footRP = -1.32 - Math.sin(t * .9) * .1;
+      if (pose === 'roast') {
+        armRP = -.74 - .62 * hold;
+        armRZ = .04;
+        armLP = -.74 - .5 * blow;
+      }
+      if (chew) {
+        headPitch += Math.sin(this.activity.t * 14) * .04;
+        armLP = armRP = -1.35;
+      }
+      tailWag = Math.sin(t * 1.6) * .3;
+    } else if (pose === 'pawshake') {
+      // ぬれた前足を持ち上げて、ぷるぷるふる。
+      const age = this.activity.t;
+      const k = Math.max(0, 1 - age / .9);
+      armRP = -1.15 + Math.sin(age * 34) * .32 * k;
+      armRZ = .32;
+      headPitch = .26;
+      headYaw = .22;
+      earLFlap = earRFlap = -.2;
+      this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    }
+
+    // 雨の日のゴニャニは、手があいている姿勢の間だけ左手でかさをさす。
+    const holdUmbrella = this.rain && this.isGonyani && !this.sheltered && !isStudioMode && qb < .5
+      && UMBRELLA_POSES.has(pose) && !(pose === 'fidget' && this.fidget?.type === 'yawn');
+    this.umbrellaHold += ((holdUmbrella ? 1 : 0) - this.umbrellaHold) * Math.min(1, dt * 6);
+    if (!holdUmbrella && this.umbrellaHold < .004) this.umbrellaHold = 0;
+    if (this.umbrellaHold > 0) {
+      this.ensureUmbrella();
+      armLP += (UMBRELLA_ARM.p - armLP) * this.umbrellaHold;
+      armLZ += (UMBRELLA_ARM.z - armLZ) * this.umbrellaHold;
     }
 
     // 見つめる先があれば、頭だけをそちらに向ける。
@@ -1035,6 +1271,7 @@ export class StudioCharacter {
     // Apply Bipedal limbs
     this.armLPivot.rotation.set(armLP, 0, armLZ);
     this.armRPivot.rotation.set(armRP, 0, armRZ);
+    this.updateUmbrella(dt);
     const footX = (this.isGonyani ? 1.8 : 2.14) * S + footSpread;
     this.footLPivot.position.set(-footX, 4.4 * S + footLift, 1.8 * S + footForward);
     this.footRPivot.position.set(footX, 4.4 * S + footLift, 1.8 * S + footForward);

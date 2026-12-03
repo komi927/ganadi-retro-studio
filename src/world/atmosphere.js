@@ -9,3 +9,8 @@ export function skyColors(isWorld, evening, snow) {
   if (evening) return snow ? ['#8e86ad', '#f3cfc0'] : ['#9c8abd', '#ffcbaf'];
   return snow ? ['#b7c6da', '#eef2f7'] : ['#9cd7ff', '#e8f7ff'];
 }
+
+// 雨雲におおわれた空。晴れの空からこの色へ、雨の強さに合わせて混ぜる。
+export function rainSkyColors(evening) {
+  return evening ? ['#7f7895', '#cdb2b0'] : ['#93a3b5', '#cdd6df'];
+}

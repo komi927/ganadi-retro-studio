@@ -1,17 +1,20 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js?v=4';
+import { playSfx } from '../audio.js?v=5';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { SWING, buildWoodland } from './woodland.js?v=5';
+import { SWING, buildWoodland } from './woodland.js?v=6';
 import { buildPlaza } from './plaza.js?v=10';
-import { resolveGroundContact } from './physics.js?v=5';
+import { resolveGroundContact } from './physics.js?v=6';
 import { createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
-import { groundShadowHex, skyColors } from './atmosphere.js?v=1';
-import { createCritters } from './critters.js?v=1';
-import { createTreasures } from './treasures.js?v=1';
-import { ISLET, POND, keepOutOfPond, pondLevel } from './pond.js?v=1';
+import { groundShadowHex, rainSkyColors, skyColors } from './atmosphere.js?v=2';
+import { createCritters } from './critters.js?v=2';
+import { createTreasures } from './treasures.js?v=2';
+import { ISLET, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
+import { createRain } from './rain.js?v=1';
+import { createRainCritters } from './rain-critters.js?v=1';
+import { createChunkParticles, createGlowParticles } from './particles.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
 const BALL_RADIUS = 0.34;
@@ -28,6 +31,9 @@ export function createWorld(worldScene, charScene, mats) {
     uEvening: { value: 0 },
     uMeadow: { value: 0 },
     uSnow: { value: 0 },
+    uRain: { value: 0 },
+    uRainbow: { value: 0 },
+    uBowDir: { value: new THREE.Vector3(0, -.2, -1).normalize() },
   };
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(95, 24, 16),
@@ -48,18 +54,34 @@ export function createWorld(worldScene, charScene, mats) {
         uniform float uEvening;
         uniform float uMeadow;
         uniform float uSnow;
+        uniform float uRain;
+        uniform float uRainbow;
+        uniform vec3 uBowDir;
         varying vec3 vWorldPos;
         void main() {
           vec3 direction = normalize(vWorldPos);
           float h = clamp(direction.y * 1.35 + 0.18, 0.0, 1.0);
           float light = dot(direction, normalize(vec3(-0.44, 0.10, -1.0)));
           vec3 sky = mix(uBottom, uTop, h);
+          // 雨あがりのにじ。カメラの視野に収まるよう、本物より小さな弧にしてある。
+          if (uRainbow > .001) {
+            float ang = acos(clamp(dot(direction, uBowDir), -1.0, 1.0));
+            float band = (ang - .27) / .056;
+            if (band > 0.0 && band < 1.0) {
+              float hue = .76 * (1.0 - band);
+              vec3 bow = clamp(abs(mod(hue * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+              float edge = smoothstep(0.0, .22, band) * smoothstep(1.0, .78, band);
+              sky = mix(sky, mix(bow, vec3(1.0), .3), .46 * edge * uRainbow);
+            }
+            sky += vec3(.03) * uRainbow * (1.0 - smoothstep(.2, .27, ang));
+          }
           if (uMeadow > .5) {
             float bearing = atan(direction.z, direction.x);
             float ridge = .012 + .035 * sin(2.0 * bearing + .6) + .02 * sin(3.0 * bearing - 1.2);
             float belowRidge = 1.0 - smoothstep(ridge - .004, ridge + .004, direction.y);
             vec3 hills = mix(vec3(.69, .81, .77), vec3(.77, .69, .72), uEvening);
             hills = mix(hills, mix(vec3(.88, .91, .96), vec3(.86, .80, .84), uEvening), .85 * uSnow);
+            hills = mix(hills, mix(vec3(.6, .67, .68), vec3(.6, .56, .62), uEvening), .45 * uRain);
             sky = mix(sky, hills, .7 * belowRidge);
           }
           sky = mix(sky, vec3(1.0, .91, .67), uEvening * smoothstep(.9981, .999, light));
@@ -92,6 +114,8 @@ export function createWorld(worldScene, charScene, mats) {
   };
   const floorTex = meadowTexture(woodland.meadows.grass);
   const snowFloorTex = meadowTexture(woodland.meadows.snow);
+  const groundTextures = { grass: floorTex, snow: snowFloorTex, rain: meadowTexture(woodland.meadows.rain) };
+  let groundKind = 'grass';
 
   const floorMesh = new THREE.Mesh(
     new THREE.BoxGeometry(WORLD_HALF * 2, 0.7, WORLD_HALF * 2),
@@ -363,7 +387,12 @@ export function createWorld(worldScene, charScene, mats) {
   ];
   const snowmen = createSnowmen({ parent: worldPropsGroup, shadowParent: worldMeadowGroup, obstacles });
   const snowfall = createSnowfall(worldPropsGroup);
-  const weather = { isWorld: true, evening: false, snow: false };
+  const rain = createRain(worldPropsGroup, { inPond: (x, z) => inPondWater(x, z) });
+  // 水しぶき・火の粉（光る粒）と、土や木くず（色のついた粒）。遊びの演出で使う。
+  const glow = createGlowParticles(ambientGroup);
+  const chunks = createChunkParticles(ambientGroup);
+  const weather = { isWorld: true, evening: false, snow: false, rain: false, rainAmount: 0 };
+  const rainbow = { amount: 0, timer: 0 };
 
   const freeCheck = new THREE.Vector3();
   function isFree(x, z) {
@@ -404,6 +433,22 @@ export function createWorld(worldScene, charScene, mats) {
   });
   // 飛び石を渡った先の小島には、いつも四つ葉が一つある。
   const isletClover = treasures.fixedSpot('clover', ISLET.x + .12, ISLET.z + .1, 70);
+  const lilyPads = [[-19.9, 18.7, .62], [-16.0, 19.6, .5], [-18.4, 22.0, .7], [-20.6, 22.8, .45], [-15.8, 21.3, .55]]
+    .map(([x, z, size]) => ({ x, z, r: size / 2 + .05 }));
+  const rainCritters = createRainCritters({
+    parent: ambientGroup,
+    lilyPads,
+    frogHomes: [
+      { x: -16.0, z: 19.6, y: .06, pond: true }, { x: -19.9, z: 18.7, y: .06, pond: true }, { x: -12.9, z: 20.6, pond: true },
+      { x: 1.7, z: 4.6 }, { x: -6.3, z: 12.2 }, { x: 7.8, z: -12.2 },
+    ],
+    snailHomes: [
+      { x: -13.6, z: 18.15, r: .2 }, { x: -8.25, z: -1.65, r: .2 }, { x: 10.2, z: 2.95, r: .18 }, { x: 1.3, z: -17.5, r: .2 },
+    ],
+    onEvent: (...args) => world.onCritterEvent?.(...args),
+    onCroak: (volume) => playSfx('croak', { volume, pitch: .9 + Math.random() * .2 }),
+    ring: (x, y, z, size) => rain.ring(x, y, z, size),
+  });
 
   function setMode(mode) {
     const isWorld = mode === 'world';
@@ -413,15 +458,27 @@ export function createWorld(worldScene, charScene, mats) {
     ambientGroup.visible = isWorld;
     treeOccluders.visible = isWorld;
     studioPedestalGroup.visible = !isWorld;
+    rain.setVisible(isWorld);
+    // スタジオの空には、にじを出さない（広場に戻れば、残り時間だけまた見える）。
+    if (!isWorld) {
+      rainbow.amount = 0;
+      skyUniforms.uRainbow.value = 0;
+    }
     applyAtmosphere();
   }
 
-  function setWeather({ evening = weather.evening, snow = weather.snow }) {
+  function setWeather({ evening = weather.evening, snow = weather.snow, rain: raining = weather.rain }) {
     weather.evening = evening;
+    if (raining !== weather.rain) {
+      weather.rain = raining;
+      rainCritters.setRain(raining);
+      // 雨がふりだしたら、にじは消える。
+      if (raining) rainbow.timer = 0;
+    }
     if (snow !== weather.snow) {
       weather.snow = snow;
       woodland.setSnow(snow);
-      floorMesh.material.map = snow ? snowFloorTex : floorTex;
+      groundKind = null;
       for (const [canopy, grass, white] of canopies) canopy.material = snow ? white : grass;
       for (const flower of flowers) flower.visible = !snow;
       beachBall.visible = !snow;
@@ -432,15 +489,36 @@ export function createWorld(worldScene, charScene, mats) {
     applyAtmosphere();
   }
 
-  function applyAtmosphere() {
+  const rainTop = new THREE.Color(), rainBottom = new THREE.Color();
+  // 空の色と地面の絵は、雨の強さに合わせて少しずつ変える。
+  function applySky() {
     const { isWorld, snow } = weather;
     const sunset = isWorld && weather.evening;
     const [top, bottom] = skyColors(isWorld, sunset, snow);
+    const wet = isWorld ? weather.rainAmount : 0;
+    skyUniforms.uTop.value.set(top);
+    skyUniforms.uBottom.value.set(bottom);
+    if (wet > 0) {
+      const [wetTop, wetBottom] = rainSkyColors(sunset);
+      skyUniforms.uTop.value.lerp(rainTop.set(wetTop), wet);
+      skyUniforms.uBottom.value.lerp(rainBottom.set(wetBottom), wet);
+    }
+    skyUniforms.uRain.value = wet;
+    const kind = snow ? 'snow' : (wet > .5 ? 'rain' : 'grass');
+    if (kind !== groundKind) {
+      groundKind = kind;
+      floorMesh.material.map = groundTextures[kind];
+      woodland.setGround(kind);
+    }
+  }
+
+  function applyAtmosphere() {
+    const { isWorld, snow } = weather;
+    const sunset = isWorld && weather.evening;
     skyUniforms.uEvening.value = Number(sunset);
     skyUniforms.uMeadow.value = Number(isWorld);
     skyUniforms.uSnow.value = Number(isWorld && snow);
-    skyUniforms.uTop.value.set(top);
-    skyUniforms.uBottom.value.set(bottom);
+    applySky();
     floorMesh.material.color.set(sunset ? (snow ? 0xe3cdc4 : 0xdac7ae) : 0xffffff);
     // 雪の日も広場の円だけは掃いてあり、白いガナディが地面に埋もれない。
     plazaMesh.material.color.set(sunset ? (snow ? 0xeed5c5 : 0xffdfc2) : (snow ? 0xece7de : 0xfff8e6));
@@ -455,7 +533,7 @@ export function createWorld(worldScene, charScene, mats) {
     for (const shadow of [ballShadow, cushShadow, riceShadow]) shadow.material.color.setHex(shadowHex);
     snowmen.setShadowColor(shadowHex);
     snowfall.setVisible(isWorld && snow);
-    critters.setWeather({ evening: sunset, snow });
+    critters.setWeather({ evening: sunset, snow, rain: weather.rain });
   }
 
   function setBallRadius(radius) {
@@ -503,8 +581,24 @@ export function createWorld(worldScene, charScene, mats) {
     if (into < -1.4) playSfx('kick');
   }
 
-  function updateAmbient(dt, timeSec) {
+  // focus: 雨の輪をはねさせる中心（主人公のいるところ）。
+  function updateAmbient(dt, timeSec, focus) {
     woodland.millRotor.rotation.z -= dt * .55;
+    const wetGoal = weather.rain && weather.isWorld ? 1 : 0;
+    if (weather.rainAmount !== wetGoal) {
+      const step = dt / (wetGoal ? 2.2 : 3.2);
+      weather.rainAmount = wetGoal ? Math.min(1, weather.rainAmount + step) : Math.max(0, weather.rainAmount - step);
+      applySky();
+    }
+    rain.update(dt, timeSec, focus, weather.rainAmount, weather.snow);
+    if (rainbow.timer > 0) rainbow.timer -= dt;
+    const bowGoal = rainbow.timer > 0 && weather.isWorld && !weather.rain ? 1 : 0;
+    if (rainbow.amount !== bowGoal) {
+      rainbow.amount = bowGoal ? Math.min(1, rainbow.amount + dt / 2.5) : Math.max(0, rainbow.amount - dt / 5);
+      skyUniforms.uRainbow.value = rainbow.amount;
+    }
+    glow.update(dt);
+    chunks.update(dt);
     for (let i = 0; i < steamPuffs.length; i++) {
       const sp = steamPuffs[i];
       const p = (timeSec * 0.65 + sp.phase) % 1.0;
@@ -600,17 +694,39 @@ export function createWorld(worldScene, charScene, mats) {
     }
   }
 
+  const bowView = new THREE.Vector3(), bowPoint = new THREE.Vector3();
   const world = {
     worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles, ambientGroup, critters, treasures,
+    rain, glow, chunks, rainCritters, trees, isFree,
     // actors: 広場にいる主人公と相方。拾ったものの一覧を返す。
     updateLife(dt, timeSec, actors, player) {
       critters.update(dt, timeSec, actors, player.pos);
+      rainCritters.update(dt, timeSec, actors, player.pos);
       isletClover(dt);
       return treasures.update(dt, player);
     },
     setLifeVisible(visible) {
       critters.setVisible(visible);
+      rainCritters.setVisible(visible);
       treasures.setVisible(visible);
+    },
+    get rainAmount() { return weather.isWorld ? weather.rainAmount : 0; },
+    get rainbowShowing() { return rainbow.timer > 0 || rainbow.amount > 0; },
+    // カメラの正面、地平線の少し下を中心に、にじをかける。空の丸天井の上の点の向きで渡す。
+    startRainbow(camera, duration = 48) {
+      camera.getWorldDirection(bowView).setY(0);
+      if (bowView.lengthSq() < 1e-6) bowView.set(0, 0, -1);
+      bowView.normalize().setY(-.2).normalize();
+      const p = camera.position;
+      const b = p.dot(bowView), c = p.lengthSq() - 95 * 95;
+      bowPoint.copy(p).addScaledVector(bowView, -b + Math.sqrt(Math.max(0, b * b - c)));
+      skyUniforms.uBowDir.value.copy(bowPoint).normalize();
+      rainbow.timer = duration;
+    },
+    // にじのてっぺんあたりの、空の一点（キャラが見上げる先）。
+    rainbowLookPoint(from, target) {
+      const dir = skyUniforms.uBowDir.value;
+      return target.set(from.x + dir.x * 30, from.y + 9, from.z + dir.z * 30);
     },
     ballState, cushionState, riceState, spawnRiceSparkles, setMode, setWeather, updateProps, updateAmbient,
     snowballReady, buildSnowman, resetBall() {
