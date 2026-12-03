@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=5';
+import { playSfx } from '../audio.js?v=6';
 import { movePlayer, resolveGroundContact } from './physics.js?v=6';
 import { keepOutOfPond } from './pond.js?v=1';
 import { createNapAlbum } from '../ui/nap-album.js?v=2';
@@ -152,7 +152,9 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
     if (!appState.snow) keepOutOfPond(cat.pos, .46);
     cat.updateAnimation(dt,Math.hypot(cat.vel.x,cat.vel.z),sprinting,false);
     // The seeker leaves fresh paw prints, as on the plaza.
-    footprints.step(cat, moving);
+    if (footprints.step(cat, moving)) {
+      playSfx(appState.snow ? 'step_snow' : 'step_grass', { volume: .65 });
+    }
     cat.shadowMesh.scale.multiplyScalar(cat.root.scale.x);
     appState.pitchDeg = clamp(appState.pitchDeg,9,34);
     appState.distance = clamp(appState.distance,4.7,8.8);

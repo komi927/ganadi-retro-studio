@@ -48,8 +48,9 @@
           </div>
         </div>
 
-        <!-- 設定 -->
+        <!-- BGM・設定 -->
         <div class="pointer-events-auto flex items-center gap-1.5">
+          <button id="btnBgmQuick" type="button" title="BGM ON/OFF" aria-label="BGM ON/OFF" aria-pressed="true" class="glass-panel pixel-btn rounded-xl w-9 h-9 flex items-center justify-center text-sm">🎵</button>
           <button id="btnOpenSettings" title="設定・カメラメニュー" aria-label="設定・カメラ" aria-controls="settingsDrawer" aria-expanded="false" class="glass-panel pixel-btn rounded-xl px-2.5 sm:px-3 h-9 flex items-center justify-center text-xs font-extrabold gap-1">
             <span aria-hidden="true">⚙️</span><span>設定</span>
           </button>
@@ -195,7 +196,8 @@
       </div>
       <div class="flex items-center gap-1.5">
         <button id="btnHideFromDrawer" type="button" title="UIを隠す" aria-label="UIを隠す" class="pixel-btn bg-white rounded-lg w-8 h-8 items-center justify-center text-sm">👁</button>
-        <button id="btnSoundDrawer" title="効果音 ON/OFF" class="pixel-btn bg-white rounded-lg w-8 h-8 flex items-center justify-center text-sm">🔊</button>
+        <button id="btnBgmDrawer" type="button" title="BGM ON/OFF" aria-label="BGM ON/OFF" aria-pressed="true" class="pixel-btn bg-white rounded-lg w-8 h-8 flex items-center justify-center text-sm">🎵</button>
+        <button id="btnSoundDrawer" type="button" title="効果音 ON/OFF" aria-label="効果音 ON/OFF" aria-pressed="true" class="pixel-btn bg-white rounded-lg w-8 h-8 flex items-center justify-center text-sm">🔊</button>
         <button id="btnReset" title="位置・カメラリセット" class="pixel-btn bg-white rounded-lg px-2 h-8 flex items-center justify-center text-xs font-extrabold">↺ リセット</button>
         <button id="btnCloseDrawer" title="閉じる" class="pixel-btn bg-slate-200 rounded-lg w-8 h-8 flex items-center justify-center text-xs font-extrabold">✕</button>
       </div>
@@ -359,6 +361,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=24"></script>
+  <script type="module" src="./src/app.js?v=25"></script>
 </body>
 </html>

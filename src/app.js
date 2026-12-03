@@ -1,30 +1,32 @@
 import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
-import { playSfx, setAudioEnabled, setRainSound, toggleAudio } from './audio.js?v=5';
+import {
+  playSfx, setAudioEnabled, setAudioScene, setBgmEnabled, setCampfireSound, setRainSound, toggleAudio, toggleBgm,
+} from './audio.js?v=6';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
 import { StudioCharacter } from './characters/character.js?v=17';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=11';
-import { createWorld } from './world/scene.js?v=17';
+import { createWorld } from './world/scene.js?v=18';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=6';
+import { createNapHunt } from './world/nap-hunt.js?v=7';
 import { createMeadowPlay } from './world/meadow-play.js?v=2';
 import { createRainPlay } from './world/rain-play.js?v=1';
-import { createHabitPlay } from './world/habit-play.js?v=1';
+import { createHabitPlay } from './world/habit-play.js?v=2';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=2';
-import { createFootprints } from './world/footprints.js?v=11';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=6';
+import { createFootprints } from './world/footprints.js?v=12';
+import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=7';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
 import { canShareImages, shareImage } from './export/share.js?v=1';
-import { createPrefsStore } from './prefs.js?v=2';
+import { createPrefsStore } from './prefs.js?v=3';
 import { bindControls } from './input/controls.js?v=3';
 import { createMenus, isCompactViewport } from './ui/menus.js?v=2';
 
@@ -55,6 +57,7 @@ function initApp() {
     toast: (text) => showToast(text),
     stamp: (id) => stamp(id),
     sfx: (type, options) => playSfx(type, options),
+    campfire: (level) => setCampfireSound(level),
     focus(focus) {
       plazaState.focus = focus;
       if (!focus) return;
@@ -368,6 +371,7 @@ function initApp() {
       btn.classList.toggle('active', act);
       btn.classList.toggle('bg-white', !act);
     });
+    syncAudioScene();
 
     updateStatus();
     if (notify) {
@@ -461,6 +465,7 @@ function initApp() {
       showToast('写真を保存できませんでした');
       return;
     }
+    playSfx('shutter');
     renderPipeline();
     savePhoto('ganadi-photo_', canvas.toDataURL('image/png'));
   }
@@ -476,6 +481,7 @@ function initApp() {
       showToast('写真を表示できませんでした');
       return;
     }
+    playSfx('shutter');
     const wasVisible = plaza.resident.visible;
     plaza.resident.visible = false;
     try {
@@ -1031,6 +1037,7 @@ function initApp() {
     world.setMode(mode);
     graphics.setEvening(isWorld && appState.evening);
     setRainSound(isWorld && appState.rain);
+    syncAudioScene();
     footprints.setVisible(isWorld);
     crowd.forEach((npc) => npc.setVisible(isWorld));
     companion?.setVisible(isWorld);
@@ -1074,7 +1081,7 @@ function initApp() {
 
   document.querySelectorAll('.style-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      playSfx('emote');
+      playSfx('ui');
       setModelStyle(btn.dataset.style, true);
       remember({ style: btn.dataset.style });
     });
@@ -1103,12 +1110,25 @@ function initApp() {
   });
   document.getElementById('btnNotebook')?.addEventListener('click', () => {
     releaseHeldControls();
+    playSfx('page');
     notebook.open();
   });
   document.getElementById('btnVisitBench').addEventListener('click', () => visitPlazaSpot('bench'));
   document.getElementById('btnVisitSnack').addEventListener('click', () => visitPlazaSpot('snack'));
   function allActors() {
     return [...Object.values(players), companion, ...crowd].filter(Boolean);
+  }
+
+  let napHuntPlaying = false;
+  function syncAudioScene() {
+    setAudioScene({
+      mode: appState.mode,
+      evening: appState.evening,
+      snow: appState.snow,
+      rain: appState.rain,
+      napHunt: napHuntPlaying,
+      styleMode: appState.styleMode,
+    });
   }
 
   function setEvening(evening) {
@@ -1118,6 +1138,7 @@ function initApp() {
     graphics.setEvening(appState.mode === 'world' && evening);
     for (const actor of allActors()) actor.evening = evening;
     remember({ evening });
+    syncAudioScene();
   }
 
   function setSnow(snow, notify = false) {
@@ -1131,6 +1152,7 @@ function initApp() {
     footprints.setSnow(snow);
     for (const actor of allActors()) actor.snow = snow;
     remember({ snow });
+    syncAudioScene();
     syncPlazaAction();
     if (notify) showToast(snow ? '❄️ 雪がふってきた。雪玉を転がそう' : '☀️ 雪がやんだ');
   }
@@ -1144,6 +1166,7 @@ function initApp() {
     for (const actor of allActors()) actor.rain = rain;
     setRainSound(rain && appState.mode === 'world');
     remember({ rain });
+    syncAudioScene();
     syncPlazaAction();
     if (notify) showToast(rain ? '☔ 雨がふってきた。水たまりができるよ' : '🌤 雨がやんだ');
   }
@@ -1166,7 +1189,10 @@ function initApp() {
   document.getElementById('btnStyleQuad').addEventListener('click', () => setQuadMode(true));
 
   function showSoundState(soundEnabled) {
-    document.getElementById('btnSoundDrawer').textContent = soundEnabled ? '🔊' : '🔇';
+    const btn = document.getElementById('btnSoundDrawer');
+    if (!btn) return;
+    btn.textContent = soundEnabled ? '🔊' : '🔇';
+    btn.setAttribute('aria-pressed', String(soundEnabled));
   }
 
   function toggleSound() {
@@ -1176,6 +1202,25 @@ function initApp() {
     showToast(soundEnabled ? '🔊 効果音 ON' : '🔇 効果音 OFF');
   }
   document.getElementById('btnSoundDrawer').addEventListener('click', toggleSound);
+
+  function showBgmState(bgmEnabled) {
+    for (const id of ['btnBgmQuick', 'btnBgmDrawer']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.textContent = bgmEnabled ? '🎵' : '🔕';
+      btn.setAttribute('aria-pressed', String(bgmEnabled));
+      btn.classList.toggle('opacity-60', !bgmEnabled);
+    }
+  }
+
+  function toggleBgmSetting() {
+    const bgmEnabled = toggleBgm();
+    showBgmState(bgmEnabled);
+    remember({ bgm: bgmEnabled });
+    showToast(bgmEnabled ? '🎵 BGM ON' : '🔕 BGM OFF');
+  }
+  document.getElementById('btnBgmQuick')?.addEventListener('click', toggleBgmSetting);
+  document.getElementById('btnBgmDrawer')?.addEventListener('click', toggleBgmSetting);
 
   document.getElementById('btnReset').addEventListener('click', () => {
     cancelPlazaInteraction();
@@ -1375,13 +1420,17 @@ function initApp() {
     world, graphics, canvas, appState, footprints, releaseHeldControls,
     hooks: {
       start() {
+        napHuntPlaying = true;
         cancelPlazaInteraction();
         for (const actor of [player, companion]) playEffects.release(actor);
         world.setLifeVisible(false);
+        syncAudioScene();
       },
       stop() {
+        napHuntPlaying = false;
         world.setLifeVisible(true);
         plays.reset(player, companion);
+        syncAudioScene();
       },
       found: () => stamp('napHunt'),
     },
@@ -1631,7 +1680,9 @@ function initApp() {
       const found = world.updateLife(dt, timeSec, companion ? [player, companion] : [player], player);
       for (const { kind } of found) collectFind(kind);
       if (companion?.sharedNap) stamp('sharedNap');
-      footprints.step(player, moving && !staged && player.renderPose !== 'bun');
+      if (footprints.step(player, moving && !staged && player.renderPose !== 'bun')) {
+        playSfx(appState.snow ? 'step_snow' : 'step_grass', { volume: sprinting ? 0.95 : 0.72 });
+      }
       footprints.step(companion, !staged && (companion?.renderPose === 'walk' || companion?.renderPose === 'run'));
       for (const npc of crowd) footprints.step(npc, npc.renderPose === 'walk' || npc.renderPose === 'run');
       world.updateProps(dt, timeSec);
@@ -1726,6 +1777,7 @@ function initApp() {
   if (prefs.dotScale) graphics.setDotScale(prefs.dotScale);
   setModelStyle(prefs.style ?? 'ps1', false);
   if (prefs.sound === false) showSoundState(setAudioEnabled(false));
+  if (prefs.bgm === false) showBgmState(setBgmEnabled(false));
   if (prefs.outline) {
     appState.outlineOn = true;
     document.getElementById('chkOutline').checked = true;

@@ -46,7 +46,7 @@ export function createFootprints(worldScene) {
   let ground = GROUND.grass;
 
   function step(actor, walking) {
-    if (!actor) return;
+    if (!actor) return false;
     const { x, z } = actor.pos;
     if (!trails.has(actor)) trails.set(actor, { x, z, distance: 0, side: 1 });
     const trail = trails.get(actor);
@@ -57,12 +57,12 @@ export function createFootprints(worldScene) {
     trail.z = z;
     if (!walking || !actor.onGround || actor.pos.y > .08 || distance > .66) {
       trail.distance = 0;
-      return;
+      return false;
     }
-    if (distance < .0001) return;
+    if (distance < .0001) return false;
     trail.distance += distance;
     const stride = actor.quadMode ? .41 : actor.isGonyani ? .49 : .64;
-    if (trail.distance < stride) return;
+    if (trail.distance < stride) return false;
     trail.distance %= stride;
     const print = pool[next];
     next = (next + 1) % pool.length;
@@ -76,6 +76,7 @@ export function createFootprints(worldScene) {
     print.mesh.material.opacity = ground.opacity;
     print.mesh.scale.multiplyScalar(actor.root.scale.x);
     print.mesh.visible = true;
+    return true;
   }
 
   function update(dt) {

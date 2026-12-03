@@ -7,7 +7,7 @@ const CHOICES = {
   pixelSize: [512, 320, 256],
   dotScale: [2, 3, 4],
 };
-const FLAGS = ['sound', 'evening', 'snow', 'rain', 'outline', 'virtualPad'];
+const FLAGS = ['sound', 'bgm', 'evening', 'snow', 'rain', 'outline', 'virtualPad'];
 
 export function loadPrefs() {
   let saved = {};

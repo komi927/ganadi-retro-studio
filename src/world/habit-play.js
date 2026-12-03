@@ -1052,7 +1052,10 @@ export function createHabitPlay({ world, effects }) {
     fireState.amount += (goal - fireState.amount) * Math.min(1, dt * (goal ? 2.2 : 1.2));
     if (!fireState.lit && fireState.amount < .01) fireState.amount = 0;
     fireGroup.visible = fireState.amount > .01;
-    if (!fireGroup.visible) return;
+    if (!fireGroup.visible) {
+      effects.campfire?.(0);
+      return;
+    }
     const time = performance.now() / 1000;
     for (const flame of flames) {
       const flicker = 1 + Math.sin(time * 13 + flame.phase) * .16 + Math.sin(time * 23 + flame.phase * 2) * .09;
@@ -1070,9 +1073,10 @@ export function createHabitPlay({ world, effects }) {
         { tint: Math.random() < .5 ? '#FFB25A' : '#FFD27A', size: .045, duration: 1.1 + Math.random() * .5, fall: -.6, slow: .02 });
     }
     const near = Math.hypot(player.pos.x - fire.x, player.pos.z - fire.z);
+    effects.campfire?.(fireState.amount > .05 && near < 10 ? Math.max(0, 1 - near / 10) * fireState.amount : 0);
     fireState.crackle -= dt;
     if (fireState.crackle <= 0 && near < 9 && fireState.amount > .5) {
-      fireState.crackle = .2 + Math.random() * .7;
+      fireState.crackle = .35 + Math.random() * .95;
       effects.sfx('crackle', { volume: Math.max(.2, 1 - near / 9), pitch: .8 + Math.random() * .6 });
     }
   }
