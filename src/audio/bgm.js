@@ -1,12 +1,12 @@
-import { BGM_TRACKS } from './sampler.js?v=2';
+import { BGM_TRACKS } from './sampler.js?v=3';
 
-// 人手作曲のCC0ステレオBGMをシーンごとにオンデマンド読込・クロスフェード再生するプレイヤー。
+// デフォルメされた可愛さのあるCC0ステレオBGMをシーンごとにオンデマンド読込・クロスフェード再生する。
 const MOOD_GAIN = {
-  day: 0.96,
+  day: 0.94,
   evening: 0.92,
-  rain: 0.84,
-  snow: 0.90,
-  studio: 0.76,
+  rain: 0.82,
+  snow: 0.84,
+  studio: 0.82,
   napHunt: 0.88,
 };
 

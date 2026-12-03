@@ -1,6 +1,6 @@
-import { createAudioEngine, LOOPS } from './audio/sampler.js?v=2';
-import { createSfxPlayer } from './audio/sfx.js?v=2';
-import { createBgmPlayer } from './audio/bgm.js?v=2';
+import { createAudioEngine, LOOPS } from './audio/sampler.js?v=3';
+import { createSfxPlayer } from './audio/sfx.js?v=3';
+import { createBgmPlayer } from './audio/bgm.js?v=3';
 
 const engine = createAudioEngine();
 const sfx = createSfxPlayer(engine);
@@ -72,8 +72,8 @@ function createAmbientLoop(key, targetGain) {
   };
 }
 
-const rainAmbience = createAmbientLoop('rain', 0.38);
-const campfireAmbience = createAmbientLoop('campfire', 0.24);
+const rainAmbience = createAmbientLoop('rain', 0.56);
+const campfireAmbience = createAmbientLoop('campfire', 0.36);
 
 function unlockAudio() {
   if (!soundEnabled && !bgmEnabled) return;
@@ -82,8 +82,9 @@ function unlockAudio() {
   if (!unlocked) {
     unlocked = true;
     engine.preloadSfx([
-      'sfx/step-grass.mp3',
+      'sfx/step-grass.mp3?v=2',
       'sfx/puddle.mp3',
+      'sfx/splash.mp3',
       'inst/kalimba-73.mp3',
       'inst/marimba-72.mp3',
       'inst/cajon.mp3',

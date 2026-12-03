@@ -44,8 +44,8 @@ export const ONE_SHOTS = {
   scratch: 'sfx/scratch.mp3',
   swing: 'sfx/swing.mp3',
   page: 'sfx/page.mp3',
-  stepGrass: 'sfx/step-grass.mp3',
-  stepSnow: 'sfx/step-snow.mp3',
+  stepGrass: 'sfx/step-grass.mp3?v=2',
+  stepSnow: 'sfx/step-snow.mp3?v=2',
   shutter: 'sfx/shutter.mp3',
   sparrow: 'sfx/sparrow.mp3',
   fireWhoosh: 'sfx/fire-whoosh.mp3',
@@ -53,17 +53,17 @@ export const ONE_SHOTS = {
 };
 
 export const LOOPS = {
-  rain: 'sfx/rain-loop.mp3',
+  rain: 'sfx/rain-loop.mp3?v=3',
   campfire: 'sfx/campfire-loop.mp3',
 };
 
 export const BGM_TRACKS = {
-  day: 'bgm/day.mp3',
-  evening: 'bgm/evening.mp3',
-  rain: 'bgm/rain.mp3',
-  snow: 'bgm/snow.mp3',
-  studio: 'bgm/studio.mp3',
-  napHunt: 'bgm/nap.mp3',
+  day: 'bgm/day.mp3?v=2',
+  evening: 'bgm/evening.mp3?v=2',
+  rain: 'bgm/rain.mp3?v=2',
+  snow: 'bgm/snow.mp3?v=2',
+  studio: 'bgm/studio.mp3?v=2',
+  napHunt: 'bgm/nap.mp3?v=2',
 };
 
 // MP3先頭のエンコーダ無音を削り、アタックの遅れをなくす。
@@ -186,12 +186,12 @@ export function createAudioEngine() {
       reverbGain.connect(master);
 
       const sfxBus = ctx.createGain();
-      sfxBus.gain.value = 0.72;
+      sfxBus.gain.value = 0.86;
       sfxBus.connect(master);
 
-      // BGMは-19 LUFSに整えたステレオ音源なので、会話や環境音を邪魔しない落ち着いた基準レベル。
+      // BGMは-19 LUFSに整えたステレオ音源。水音や効果音が映える控えめな音量にする。
       const bgmBus = ctx.createGain();
-      bgmBus.gain.value = 0.30;
+      bgmBus.gain.value = 0.27;
       bgmBus.connect(master);
 
       const bgmDuck = ctx.createGain();
@@ -199,7 +199,7 @@ export function createAudioEngine() {
       bgmDuck.connect(bgmBus);
 
       const ambienceBus = ctx.createGain();
-      ambienceBus.gain.value = 0.46;
+      ambienceBus.gain.value = 0.68;
       ambienceBus.connect(master);
 
       buses = { master, warmFilter, reverb, sfxBus, bgmBus, bgmDuck, ambienceBus };

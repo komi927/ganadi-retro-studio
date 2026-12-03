@@ -2,16 +2,16 @@ Audio Asset Credits & Licenses
 ==============================
 
 1. Background Music (assets/audio/bgm/*.mp3) — All CC0 1.0 Public Domain (OpenGameArt.org)
-   - day.mp3     : "Apple Cider" by Zane Little (SeventhSeeker) — CC0
-                   https://opengameart.org/content/apple-cider
-   - evening.mp3 : "Hot Springs Town" by caesura (Kistol) — CC0
-                   https://opengameart.org/content/hot-springs-town
-   - rain.mp3    : "Emotional Piano Loop" by LifeDisarmoniA — CC0
-                   https://opengameart.org/content/emotional-piano-loop
-   - snow.mp3    : "Snowfall (Looped ver.)" by Casimir — CC0
-                   https://opengameart.org/content/snowfall
-   - studio.mp3  : "Chill lofi inspired" by isaiah658 — CC0
-                   https://opengameart.org/content/chill-lofi-inspired
+   - day.mp3     : "Chores" (F.ogg) by Snabisch — CC0
+                   https://opengameart.org/content/chores
+   - evening.mp3 : "Bleu" by Komiku — CC0
+                   https://opengameart.org/content/bleu
+   - rain.mp3    : "Happy Lullaby (song17)" by cynicmusic — CC0
+                   https://opengameart.org/content/happy-lullaby-song17
+   - snow.mp3    : "Music Box: Cute Tune" (4 Music Box Tracks) — CC0
+                   https://opengameart.org/content/4-music-box-tracks
+   - studio.mp3  : "Feel good island" by kurt — CC0
+                   https://opengameart.org/content/feel-good-island
    - nap.mp3     : "Where was I?" by vestrel00 — CC0
                    https://opengameart.org/content/where-was-i
 

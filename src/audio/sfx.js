@@ -252,24 +252,24 @@ export function createSfxPlayer(engine) {
 
       case 'plop': {
         const r = (1 + jitter(0.06)) * p;
-        engine.playSample('cork', { when: now, gain: 0.18 * v, rate: 0.92 * r, filterHz: 2400, dur: 0.15, reverb: 0.20 });
-        playBubbleTone(engine, now, { fromHz: 480 * r, midHz: 230 * r, toHz: 650 * r, dur: 0.125, gain: 0.12 * v, type: 'sine', filterHz: 1700, reverb: 0.20 });
+        engine.playSample('cork', { when: now, gain: 0.34 * v, rate: 0.92 * r, filterHz: 2600, dur: 0.16, reverb: 0.22 });
+        playBubbleTone(engine, now, { fromHz: 480 * r, midHz: 230 * r, toHz: 650 * r, dur: 0.135, gain: 0.19 * v, type: 'sine', filterHz: 1850, reverb: 0.22 });
         break;
       }
 
       case 'puddle': {
         const r = (1 + jitter(0.08)) * p;
-        const ok = engine.playSample('puddle', { when: now, gain: 0.34 * v, rate: r, pan, reverb: 0.16 });
-        playBubbleTone(engine, now, { fromHz: 600 * r, toHz: 330 * r, dur: 0.075, gain: 0.048 * v, reverb: 0.14 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.22, filter: 'lowpass', fromHz: 2100, toHz: 460, gain: 0.10 * v });
+        const ok = engine.playSample('puddle', { when: now, gain: 0.72 * v, rate: r, pan, reverb: 0.18 });
+        playBubbleTone(engine, now, { fromHz: 610 * r, toHz: 320 * r, dur: 0.085, gain: 0.105 * v, reverb: 0.16 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.22, filter: 'lowpass', fromHz: 2100, toHz: 460, gain: 0.14 * v });
         break;
       }
 
       case 'splash': {
         const r = (1 + jitter(0.05)) * p;
-        const ok = engine.playSample('splash', { when: now, gain: 0.42 * v, rate: r, pan, reverb: 0.22 });
-        playBubbleTone(engine, now, { fromHz: 320 * r, midHz: 155 * r, toHz: 400 * r, dur: 0.165, gain: 0.095 * v, reverb: 0.20 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.40, filter: 'lowpass', fromHz: 1650, toHz: 300, gain: 0.15 * v });
+        const ok = engine.playSample('splash', { when: now, gain: 0.88 * v, rate: r, pan, reverb: 0.24 });
+        playBubbleTone(engine, now, { fromHz: 320 * r, midHz: 150 * r, toHz: 410 * r, dur: 0.175, gain: 0.15 * v, reverb: 0.22 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.40, filter: 'lowpass', fromHz: 1650, toHz: 300, gain: 0.18 * v });
         break;
       }
 
@@ -333,11 +333,11 @@ export function createSfxPlayer(engine) {
 
       case 'step_grass': {
         // さりげない肉球の「ぽふっ」：連打防止＋控えめな音量でBGMの邪魔をしない。
-        if (now - lastStepAt < 0.22) return;
+        if (now - lastStepAt < 0.24) return;
         lastStepAt = now;
         engine.playSample('stepGrass', {
           when: now,
-          gain: 0.24 * v,
+          gain: 0.20 * v,
           rate: (0.94 + jitter(0.09)) * p,
           pan: jitter(0.08),
           reverb: 0.04,
@@ -346,11 +346,11 @@ export function createSfxPlayer(engine) {
       }
 
       case 'step_snow': {
-        if (now - lastStepAt < 0.22) return;
+        if (now - lastStepAt < 0.24) return;
         lastStepAt = now;
         engine.playSample('stepSnow', {
           when: now,
-          gain: 0.26 * v,
+          gain: 0.22 * v,
           rate: (0.95 + jitter(0.08)) * p,
           pan: jitter(0.08),
           reverb: 0.06,
