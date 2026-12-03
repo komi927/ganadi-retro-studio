@@ -1,5 +1,5 @@
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=9';
+import { playSfx } from '../audio.js?v=10';
 
 // Circle against tree trunks and oriented boxes. Resolve along the closest face
 // when a spawn or an existing saved position starts inside the obstacle.
@@ -165,7 +165,11 @@ export function movePlayer(player, appState, dt) {
   return { moving, sprinting };
 }
 
-export function updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt) {
+// 二匹は頭が大きいので、耳まで入れて頭どうしが重ならない距離をあける。
+export const KEEP_APART = 1.5;
+
+// pinned: 遊びの途中などで、その場から動かしてはいけないキャラ。
+export function updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt, { pinned = [], obstacles = null } = {}) {
   // Autonomous AI Crowd Ganadis
   const allChars = companion ? [player, companion, ...crowd] : [player, ...crowd];
   for (let i = 0; i < crowd.length; i++) {
@@ -217,18 +221,28 @@ export function updateCrowd(player, companion, crowd, ballState, interactWithWor
     npc.updateAnimation(dt, curSpd, curSpd > 3.2, false);
   }
 
-  // Soft separation so crowd Ganadis never overlap
+  // キャラどうしがすり抜けないように押しあう。主人公は押されず、相手がよける。
+  // 遊びで動けない相手には、主人公の方が止められる。どちらも動けないときは遊びの配置にまかせる。
   for (let i = 0; i < allChars.length; i++) {
     for (let j = i + 1; j < allChars.length; j++) {
       const a = allChars[i], b = allChars[j];
+      // 高さが大きくちがう（ジャンプで飛びこえる、台の上にいる）ときは押さない。
+      if (Math.abs(a.pos.y - b.pos.y) > 1.3) continue;
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
       const d = Math.hypot(dx, dz);
-      const minD = 1.05;
-      if (d < minD && d > 0.001) {
-        const push = (minD - d) * 0.5;
-        const nx = dx / d, nz = dz / d;
-        if (i > 0) { a.pos.x -= nx * push; a.pos.z -= nz * push; }
-        b.pos.x += nx * push; b.pos.z += nz * push;
+      if (d >= KEEP_APART) continue;
+      const aPinned = pinned.includes(a), bPinned = pinned.includes(b);
+      if (aPinned && bPinned) continue;
+      let shareA = .5;
+      if (aPinned || (a === player && !bPinned)) shareA = 0;
+      else if (bPinned || b === player) shareA = 1;
+      const nx = d > .001 ? dx / d : 1, nz = d > .001 ? dz / d : 0;
+      const push = KEEP_APART - d;
+      a.pos.x -= nx * push * shareA; a.pos.z -= nz * push * shareA;
+      b.pos.x += nx * push * (1 - shareA); b.pos.z += nz * push * (1 - shareA);
+      if (obstacles) {
+        if (shareA > 0) resolveGroundContact(a.pos, obstacles);
+        if (shareA < 1) resolveGroundContact(b.pos, obstacles);
       }
     }
   }

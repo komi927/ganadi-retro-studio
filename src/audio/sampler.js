@@ -58,12 +58,12 @@ export const LOOPS = {
 };
 
 export const BGM_TRACKS = {
-  day: 'bgm/day.mp3?v=3',
-  evening: 'bgm/evening.mp3?v=3',
-  rain: 'bgm/rain.mp3?v=3',
-  snow: 'bgm/snow.mp3?v=3',
-  studio: 'bgm/studio.mp3?v=3',
-  napHunt: 'bgm/nap.mp3?v=3',
+  day: 'bgm/day.mp3?v=4',
+  evening: 'bgm/evening.mp3?v=4',
+  rain: 'bgm/rain.mp3?v=4',
+  snow: 'bgm/snow.mp3?v=4',
+  studio: 'bgm/studio.mp3?v=4',
+  napHunt: 'bgm/nap.mp3?v=4',
 };
 
 // MP3先頭のエンコーダ無音を削り、アタックの遅れをなくす。

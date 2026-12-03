@@ -1,4 +1,4 @@
-import { BGM_TRACKS } from './sampler.js?v=4';
+import { BGM_TRACKS } from './sampler.js?v=5';
 
 // デフォルメされた可愛さのあるCC0ステレオBGMをシーンごとにオンデマンド読込・クロスフェード再生する。
 const MOOD_GAIN = {

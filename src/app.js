@@ -2,18 +2,18 @@ import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
 import {
   playSfx, setAudioEnabled, setAudioScene, setBgmEnabled, setCampfireSound, setRainSound, toggleAudio, toggleBgm,
-} from './audio.js?v=9';
+} from './audio.js?v=10';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
 import { StudioCharacter } from './characters/character.js?v=17';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=11';
-import { createWorld } from './world/scene.js?v=21';
+import { createWorld } from './world/scene.js?v=22';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=10';
+import { createNapHunt } from './world/nap-hunt.js?v=11';
 import { createMeadowPlay } from './world/meadow-play.js?v=2';
 import { createRainPlay } from './world/rain-play.js?v=1';
 import { createHabitPlay } from './world/habit-play.js?v=2';
@@ -21,7 +21,7 @@ import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=2';
 import { createFootprints } from './world/footprints.js?v=12';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=10';
+import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=11';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
@@ -1671,7 +1671,12 @@ function initApp() {
       updateCompanion(dt);
       if (shutter) captureBenchPhoto();
 
-      updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt);
+      // 遊び・おやつ・写真などで並べた位置は動かさない。
+      const scripted = cheekNuzzle.active || snackTime.active || benchPhoto.active;
+      const pinned = [];
+      if (scripted || climbing || plays.holdsPlayer || companion?.sharedNap) pinned.push(player);
+      if (companion && (scripted || plays.holdsCompanion || companion.sharedNap || benchClimb.hasRider(companion))) pinned.push(companion);
+      updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt, { pinned, obstacles: world.obstacles });
       // 相方や広場の子たちは池に入らない（凍っている日は別）。
       if (!appState.snow) {
         if (companion && !plays.holdsCompanion) keepOutOfPond(companion.pos);
