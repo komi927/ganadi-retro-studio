@@ -1,10 +1,16 @@
 import { createAudioEngine, LOOPS } from './audio/sampler.js?v=5';
 import { createSfxPlayer } from './audio/sfx.js?v=3';
-import { createBgmPlayer } from './audio/bgm.js?v=5';
+import { createBgmPlayer } from './audio/bgm.js?v=6';
 
 const engine = createAudioEngine();
 const sfx = createSfxPlayer(engine);
 const bgm = createBgmPlayer(engine);
+
+// 万が一キャッシュ経由で別バージョンのaudio.jsが併存してもBGMが二重再生されないようにする。
+if (typeof window !== 'undefined') {
+  try { window.__ganadiStopAudio?.(); } catch { /* ignore */ }
+  window.__ganadiStopAudio = () => bgm.stopAll(0.1);
+}
 
 let soundEnabled = true;
 let bgmEnabled = true;

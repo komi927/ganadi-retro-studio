@@ -14,12 +14,15 @@ export function createBgmPlayer(engine) {
   let enabled = true;
   let desiredMood = 'day';
   let active = null; // { mood, src, gain }
+  let loadingMood = null;
   let requestId = 0;
   let unlocked = false;
   let hidden = typeof document !== 'undefined' ? document.hidden : false;
+  const liveEntries = new Set();
 
-  function fadeOutAndStop(entry, fadeSec = 1.4) {
+  function fadeOutAndStop(entry, fadeSec = 1.2) {
     if (!entry) return;
+    liveEntries.delete(entry);
     const ctx = engine.ctx;
     if (!ctx) return;
     try {
@@ -29,42 +32,40 @@ export function createBgmPlayer(engine) {
       g.setValueAtTime(Math.max(0.0001, g.value), now);
       g.linearRampToValueAtTime(0.0001, now + fadeSec);
       entry.src.stop(now + fadeSec + 0.08);
+      entry.src.onended = () => {
+        try { entry.gain.disconnect(); } catch { /* ignore */ }
+      };
     } catch { /* ignore */ }
   }
 
-  function stopAll(fadeSec = 0.7) {
+  function stopAll(fadeSec = 0.6) {
     requestId += 1;
-    if (active) {
-      fadeOutAndStop(active, fadeSec);
-      active = null;
+    loadingMood = null;
+    active = null;
+    for (const entry of [...liveEntries]) {
+      fadeOutAndStop(entry, fadeSec);
     }
   }
 
-  function startMood(mood, fadeSec = 1.4) {
+  function startMood(mood, fadeSec = 1.3) {
     if (!enabled || hidden || !unlocked) return;
     const relPath = BGM_TRACKS[mood];
     if (!relPath) return;
-    if (active && active.mood === mood) {
-      const ctx = engine.ctx;
-      if (ctx) {
-        const g = active.gain.gain;
-        const now = ctx.currentTime;
-        g.cancelScheduledValues(now);
-        g.setValueAtTime(Math.max(0.0001, g.value), now);
-        g.linearRampToValueAtTime(MOOD_GAIN[mood] ?? 0.9, now + 0.6);
-      }
-      return;
-    }
+    if ((active && active.mood === mood) || loadingMood === mood) return;
 
     const ctx = engine.ensureContext();
     if (!ctx || !engine.buses) return;
     const myReq = ++requestId;
+    loadingMood = mood;
 
-    // 1.0秒クロスフェードのシームレスループとして必要な曲だけ読み込む。
     engine.loadFile(relPath, { loop: true, xfadeSec: 0.35 }).then((buf) => {
-      if (myReq !== requestId || !enabled || hidden || !buf || !engine.ctx || !engine.buses) return;
-      const prev = active;
-      if (prev) fadeOutAndStop(prev, fadeSec);
+      if (myReq !== requestId) return;
+      loadingMood = null;
+      if (!enabled || hidden || !buf || !engine.ctx || !engine.buses) return;
+
+      for (const entry of [...liveEntries]) {
+        fadeOutAndStop(entry, fadeSec);
+      }
 
       const c = engine.ctx;
       const src = c.createBufferSource();
@@ -82,6 +83,7 @@ export function createBgmPlayer(engine) {
       src.start(now);
 
       active = { mood, src, gain };
+      liveEntries.add(active);
     });
   }
 
@@ -89,24 +91,25 @@ export function createBgmPlayer(engine) {
     if (!BGM_TRACKS[nextMood]) return;
     desiredMood = nextMood;
     if (enabled && !hidden && unlocked) {
-      startMood(desiredMood, 1.5);
+      startMood(desiredMood, 1.4);
     }
   }
 
   function setEnabled(on) {
     enabled = Boolean(on);
     if (enabled) {
-      if (unlocked && !hidden) startMood(desiredMood, 1.1);
+      if (unlocked && !hidden) startMood(desiredMood, 1.0);
     } else {
-      stopAll(0.6);
+      stopAll(0.5);
     }
     return enabled;
   }
 
   function onUserGesture() {
+    if (unlocked) return;
     unlocked = true;
     if (enabled && !hidden) {
-      startMood(desiredMood, 1.4);
+      startMood(desiredMood, 1.3);
     }
   }
 
@@ -121,7 +124,7 @@ export function createBgmPlayer(engine) {
       if (hidden) {
         g.linearRampToValueAtTime(0.0001, now + 0.35);
       } else if (enabled) {
-        g.linearRampToValueAtTime(MOOD_GAIN[active.mood] ?? 0.9, now + 0.9);
+        g.linearRampToValueAtTime(MOOD_GAIN[active.mood] ?? 0.9, now + 0.85);
       }
     });
   }
@@ -130,6 +133,7 @@ export function createBgmPlayer(engine) {
     setMood,
     setEnabled,
     onUserGesture,
+    stopAll,
     get enabled() { return enabled; },
   };
 }
