@@ -146,17 +146,56 @@ export function createAudioEngine() {
   let noiseBuf = null;
   const buffers = new Map();
   const inflight = new Map();
+  const rawBytes = new Map();
+  const rawInflight = new Map();
+  const stateListeners = new Set();
   let preloadStarted = false;
+
+  function fetchRaw(relPath) {
+    if (rawBytes.has(relPath)) return Promise.resolve(rawBytes.get(relPath));
+    if (rawInflight.has(relPath)) return rawInflight.get(relPath);
+    const url = new URL(relPath, BASE_URL).href;
+    const p = fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => {
+        if (arr) rawBytes.set(relPath, arr);
+        return arr;
+      })
+      .catch(() => null)
+      .finally(() => rawInflight.delete(relPath));
+    rawInflight.set(relPath, p);
+    return p;
+  }
+
+  function onRunning(fn) {
+    stateListeners.add(fn);
+    return () => stateListeners.delete(fn);
+  }
+
+  function notifyIfRunning() {
+    if (ctx && ctx.state === 'running') {
+      for (const fn of stateListeners) {
+        try { fn(); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  function isRunning() {
+    return Boolean(ctx && ctx.state === 'running');
+  }
 
   function ensureContext() {
     if (ctx) {
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(notifyIfRunning).catch(() => {});
+      }
       return ctx;
     }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
+      ctx.addEventListener?.('statechange', notifyIfRunning);
 
       const master = ctx.createGain();
       master.gain.value = 0.90;
@@ -203,7 +242,11 @@ export function createAudioEngine() {
       ambienceBus.connect(master);
 
       buses = { master, warmFilter, reverb, sfxBus, bgmBus, bgmDuck, ambienceBus };
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(notifyIfRunning).catch(() => {});
+      } else {
+        notifyIfRunning();
+      }
       return ctx;
     } catch {
       return null;
@@ -234,14 +277,17 @@ export function createAudioEngine() {
     if (inflight.has(relPath)) return inflight.get(relPath);
     const c = ensureContext();
     if (!c) return Promise.resolve(null);
-    const url = new URL(relPath, BASE_URL).href;
-    const p = fetch(url)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((arr) => (arr ? c.decodeAudioData(arr) : null))
+    const p = fetchRaw(relPath)
+      .then((arr) => {
+        if (!arr) return null;
+        // decodeAudioDataはArrayBufferをdetachするため複製して渡す。
+        return c.decodeAudioData(arr.slice(0));
+      })
       .then((decoded) => {
         if (!decoded) return null;
         const processed = loop ? makeSeamlessLoop(c, decoded, xfadeSec) : trimLeadingSilence(c, decoded);
         buffers.set(relPath, processed);
+        rawBytes.delete(relPath);
         return processed;
       })
       .catch(() => null)
@@ -467,6 +513,9 @@ export function createAudioEngine() {
 
   return {
     ensureContext,
+    isRunning,
+    onRunning,
+    fetchRaw,
     get ctx() { return ctx; },
     get buses() { return buses; },
     getNoiseBuffer,

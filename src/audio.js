@@ -1,6 +1,6 @@
-import { createAudioEngine, LOOPS } from './audio/sampler.js?v=5';
+import { createAudioEngine, LOOPS } from './audio/sampler.js?v=6';
 import { createSfxPlayer } from './audio/sfx.js?v=3';
-import { createBgmPlayer } from './audio/bgm.js?v=6';
+import { createBgmPlayer } from './audio/bgm.js?v=7';
 
 const engine = createAudioEngine();
 const sfx = createSfxPlayer(engine);
@@ -14,9 +14,9 @@ if (typeof window !== 'undefined') {
 
 let soundEnabled = true;
 let bgmEnabled = true;
-let unlocked = false;
+let gestureSeen = false;
 
-// 雨・たき火のやわらかい環境音ループ（BGMを邪魔しない控えめな音量）。
+// 雨・たき火のやわらかい環境音ループ（AudioContextがrunningになってから開始する）。
 function createAmbientLoop(key, targetGain) {
   let node = null;
   let wanted = 0;
@@ -25,8 +25,8 @@ function createAmbientLoop(key, targetGain) {
   function sync() {
     const level = soundEnabled ? wanted : 0;
     if (level > 0.005) {
-      const ctx = engine.ensureContext();
-      if (!ctx || !engine.buses) return;
+      if (!engine.isRunning() || !engine.ctx || !engine.buses) return;
+      const ctx = engine.ctx;
       if (node) {
         const now = ctx.currentTime;
         node.gain.gain.cancelScheduledValues(now);
@@ -38,7 +38,7 @@ function createAmbientLoop(key, targetGain) {
       engine.loadFile(LOOPS[key], { loop: true, xfadeSec: 0.35 }).then((buf) => {
         starting = false;
         const activeLevel = soundEnabled ? wanted : 0;
-        if (!buf || activeLevel <= 0.005 || node || !engine.ctx || !engine.buses) return;
+        if (!buf || activeLevel <= 0.005 || node || !engine.isRunning() || !engine.ctx || !engine.buses) return;
         const c = engine.ctx;
         const src = c.createBufferSource();
         src.buffer = buf;
@@ -50,7 +50,7 @@ function createAmbientLoop(key, targetGain) {
         gain.connect(engine.buses.ambienceBus);
         src.start();
         node = { src, gain };
-      });
+      }).catch(() => { starting = false; });
     } else if (node) {
       const active = node;
       node = null;
@@ -81,38 +81,60 @@ function createAmbientLoop(key, targetGain) {
 const rainAmbience = createAmbientLoop('rain', 0.56);
 const campfireAmbience = createAmbientLoop('campfire', 0.36);
 
-function unlockAudio() {
+// AudioContextが実際にrunningへ遷移したタイミングで、SFX先読み・環境音・BGMを一斉に立ち上げる。
+engine.onRunning(() => {
+  engine.preloadSfx([
+    'sfx/step-grass.mp3?v=2',
+    'sfx/puddle.mp3',
+    'sfx/splash.mp3',
+    'inst/kalimba-73.mp3',
+    'inst/marimba-72.mp3',
+    'inst/cajon.mp3',
+    'inst/wood1.mp3',
+  ]);
+  rainAmbience.sync();
+  campfireAmbience.sync();
+});
+
+function unlockFromGesture() {
+  gestureSeen = true;
   if (!soundEnabled && !bgmEnabled) return;
   const ctx = engine.ensureContext();
   if (!ctx) return;
-  if (!unlocked) {
-    unlocked = true;
-    engine.preloadSfx([
-      'sfx/step-grass.mp3?v=2',
-      'sfx/puddle.mp3',
-      'sfx/splash.mp3',
-      'inst/kalimba-73.mp3',
-      'inst/marimba-72.mp3',
-      'inst/cajon.mp3',
-      'inst/wood1.mp3',
-    ]);
+  if (ctx.state === 'running') {
+    rainAmbience.sync();
+    campfireAmbience.sync();
+    if (bgmEnabled) bgm.ensurePlaying(1.2);
+    return;
   }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  rainAmbience.sync();
-  campfireAmbience.sync();
-  if (bgmEnabled) bgm.onUserGesture();
+  // iOS Safari等でsuspendedのまま固まるのを防ぐため、無音1サンプル再生＋resumeを実行する。
+  try {
+    const silent = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = silent;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch { /* ignore */ }
+  ctx.resume().then(() => {
+    if (ctx.state !== 'running') return;
+    rainAmbience.sync();
+    campfireAmbience.sync();
+    if (bgmEnabled) bgm.ensurePlaying(1.2);
+  }).catch(() => {});
 }
 
 if (typeof window !== 'undefined') {
-  const onGesture = () => unlockAudio();
-  window.addEventListener('pointerdown', onGesture, { passive: true });
-  window.addEventListener('keydown', onGesture);
+  // Safari/iOSはpointerdownだけではresumeできない場合があるため、click/touchend/pointerupもcaptureで拾う。
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(ev, unlockFromGesture, { capture: true, passive: true });
+  }
 }
 
 export function playSfx(type, options = {}) {
-  if (!soundEnabled) return;
+  // ユーザー操作前の自動イベント（すずめ等）でsuspendedなAudioContextを作らない。
+  if (!soundEnabled || !gestureSeen) return;
   try {
-    if (!unlocked) unlockAudio();
+    if (!engine.ctx) engine.ensureContext();
     sfx.play(type, options);
   } catch { /* ignore */ }
 }
@@ -139,6 +161,7 @@ export function setAudioScene({ mode = 'world', evening = false, snow = false, r
 
 export function toggleAudio() {
   soundEnabled = !soundEnabled;
+  if (soundEnabled) unlockFromGesture();
   rainAmbience.sync();
   campfireAmbience.sync();
   return soundEnabled;
@@ -153,15 +176,15 @@ export function setAudioEnabled(enabled) {
 
 export function toggleBgm() {
   bgmEnabled = !bgmEnabled;
-  if (bgmEnabled) unlockAudio();
   bgm.setEnabled(bgmEnabled);
+  if (bgmEnabled) unlockFromGesture();
   return bgmEnabled;
 }
 
 export function setBgmEnabled(enabled) {
   bgmEnabled = Boolean(enabled);
   bgm.setEnabled(bgmEnabled);
-  if (bgmEnabled && unlocked) bgm.onUserGesture();
+  if (bgmEnabled && engine.isRunning()) bgm.ensurePlaying(1.0);
   return bgmEnabled;
 }
 

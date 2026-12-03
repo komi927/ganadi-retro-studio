@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=11';
-import { movePlayer, resolveGroundContact } from './physics.js?v=20';
+import { playSfx } from '../audio.js?v=12';
+import { movePlayer, resolveGroundContact } from './physics.js?v=21';
 import { keepOutOfPond } from './pond.js?v=1';
 import { createNapAlbum } from '../ui/nap-album.js?v=2';
 import { createWoodlandMap } from '../ui/woodland-map.js?v=1';

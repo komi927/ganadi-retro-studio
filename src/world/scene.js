@@ -1,15 +1,15 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js?v=11';
+import { playSfx } from '../audio.js?v=12';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { SWING, buildWoodland } from './woodland.js?v=7';
 import { buildPlaza } from './plaza.js?v=10';
-import { resolveGroundContact } from './physics.js?v=20';
+import { resolveGroundContact } from './physics.js?v=21';
 import { createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
 import { groundShadowHex, rainSkyColors, skyColors } from './atmosphere.js?v=2';
-import { createCritters } from './critters.js?v=8';
+import { createCritters } from './critters.js?v=9';
 import { createTreasures } from './treasures.js?v=2';
 import { ISLET, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
 import { createRain } from './rain.js?v=1';

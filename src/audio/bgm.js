@@ -1,4 +1,4 @@
-import { BGM_TRACKS } from './sampler.js?v=5';
+import { BGM_TRACKS } from './sampler.js?v=6';
 
 // デフォルメされた可愛さのあるCC0ステレオBGMをシーンごとにオンデマンド読込・クロスフェード再生する。
 const MOOD_GAIN = {
@@ -16,7 +16,6 @@ export function createBgmPlayer(engine) {
   let active = null; // { mood, src, gain }
   let loadingMood = null;
   let requestId = 0;
-  let unlocked = false;
   let hidden = typeof document !== 'undefined' ? document.hidden : false;
   const liveEntries = new Set();
 
@@ -48,20 +47,18 @@ export function createBgmPlayer(engine) {
   }
 
   function startMood(mood, fadeSec = 1.3) {
-    if (!enabled || hidden || !unlocked) return;
+    if (!enabled || hidden || !engine.isRunning()) return;
     const relPath = BGM_TRACKS[mood];
     if (!relPath) return;
     if ((active && active.mood === mood) || loadingMood === mood) return;
 
-    const ctx = engine.ensureContext();
-    if (!ctx || !engine.buses) return;
     const myReq = ++requestId;
     loadingMood = mood;
 
     engine.loadFile(relPath, { loop: true, xfadeSec: 0.35 }).then((buf) => {
       if (myReq !== requestId) return;
       loadingMood = null;
-      if (!enabled || hidden || !buf || !engine.ctx || !engine.buses) return;
+      if (!enabled || hidden || !buf || !engine.isRunning() || !engine.ctx || !engine.buses) return;
 
       for (const entry of [...liveEntries]) {
         fadeOutAndStop(entry, fadeSec);
@@ -84,13 +81,26 @@ export function createBgmPlayer(engine) {
 
       active = { mood, src, gain };
       liveEntries.add(active);
+    }).catch(() => {
+      if (myReq === requestId) loadingMood = null;
     });
+  }
+
+  function ensurePlaying(fadeSec = 1.2) {
+    if (!enabled || hidden || !engine.isRunning()) return;
+    startMood(desiredMood, fadeSec);
+  }
+
+  function prefetch(mood = desiredMood) {
+    const relPath = BGM_TRACKS[mood];
+    if (relPath && enabled) engine.fetchRaw(relPath);
   }
 
   function setMood(nextMood) {
     if (!BGM_TRACKS[nextMood]) return;
     desiredMood = nextMood;
-    if (enabled && !hidden && unlocked) {
+    if (enabled) prefetch(desiredMood);
+    if (enabled && !hidden && engine.isRunning()) {
       startMood(desiredMood, 1.4);
     }
   }
@@ -98,24 +108,26 @@ export function createBgmPlayer(engine) {
   function setEnabled(on) {
     enabled = Boolean(on);
     if (enabled) {
-      if (unlocked && !hidden) startMood(desiredMood, 1.0);
+      prefetch(desiredMood);
+      if (!hidden && engine.isRunning()) startMood(desiredMood, 1.0);
     } else {
       stopAll(0.5);
     }
     return enabled;
   }
 
-  function onUserGesture() {
-    if (unlocked) return;
-    unlocked = true;
-    if (enabled && !hidden) {
-      startMood(desiredMood, 1.3);
-    }
-  }
+  // AudioContextがrunningになった瞬間に自動でBGMを開始する。
+  engine.onRunning(() => {
+    if (enabled && !hidden) ensurePlaying(1.2);
+  });
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       hidden = document.hidden;
+      if (!hidden && enabled && engine.isRunning() && !active) {
+        ensurePlaying(0.85);
+        return;
+      }
       if (!active || !engine.ctx) return;
       const now = engine.ctx.currentTime;
       const g = active.gain.gain;
@@ -132,7 +144,8 @@ export function createBgmPlayer(engine) {
   return {
     setMood,
     setEnabled,
-    onUserGesture,
+    ensurePlaying,
+    prefetch,
     stopAll,
     get enabled() { return enabled; },
   };

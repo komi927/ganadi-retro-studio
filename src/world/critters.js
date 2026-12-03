@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { playSfx } from '../audio.js?v=11';
+import { playSfx } from '../audio.js?v=12';
 import { applyGlowBlending } from './snowfall.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
