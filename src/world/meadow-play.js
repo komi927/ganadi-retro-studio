@@ -11,6 +11,8 @@ const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 // 桟橋の横から見るカメラで頭に隠れないよう、つれた魚は水の上、頭の右前にぶらさげる。
 const SHOW_OFFSET = new THREE.Vector3(-.28, -.12, .42);
+// やりとりで魚を寄せてくる先（桟橋の先の少し手前の水面）。
+const REEL_TARGET = new THREE.Vector3(PIER.x - .2, .03, PIER.z1 + .55);
 
 // 井戸のこだま。こだまは言葉のおしまいだけを返す。
 const ECHO_LINES = {
@@ -202,6 +204,10 @@ export function createMeadowPlay({ world, effects }) {
       const { phase } = current;
       if (phase === 'bite') return { id: 'strike', label: '❗ あわせる！', urgent: true };
       if (phase === 'wait') return { id: 'strike', label: '🎣 あわせる' };
+      // やりとり：魚が止まったら巻く。あばれている間に巻くと糸が張って、切れてしまう。
+      if (phase === 'fight') return current.pull
+        ? { id: 'reel', label: '💦 ひいてる… まって' }
+        : { id: 'reel', label: '🎣 まく！', urgent: true };
       if (phase === 'idle') return { id: 'recast', label: '🎣 もう一回なげる' };
       return null;
     }
@@ -641,15 +647,121 @@ export function createMeadowPlay({ world, effects }) {
     return { fish, size };
   }
 
+  // ---------- やりとり ----------
+  // 魚は「あばれる」と「ひと休み」をくり返す。ひと休みの間に巻くと寄ってきて、
+  // あばれている間に巻くと糸が張る。張りすぎると切れる。大きい魚ほど何度も巻く。
+  let fightsSeen = 0;
+  function startFight(player) {
+    const c = current;
+    const boot = c.fish.id === 'boot';
+    const big = c.fish.max ? clamp((c.size - 3) / 70, 0, 1) : 0;
+    c.phase = 'fight';
+    c.t = 0;
+    c.need = boot ? 2 : Math.round(2 + big * 4);
+    c.reels = 0;
+    c.tension = 0;
+    c.strength = boot ? 0 : .45 + big * .75;
+    c.pull = !boot;
+    c.stateLeft = boot ? 99 : .5 + Math.random() * .35;
+    c.idle = 0;
+    c.from = c.landing.clone();
+    c.fishPos = c.landing.clone();
+    bobber.visible = true;
+    say(player, player.isGonyani ? '…！' : '！', .9);
+    // はじめの数回は、やり方を教える。
+    if (fightsSeen++ < 2 && !boot) effects.toast('魚があばれている間はまって、止まったら「まく！」');
+  }
+
+  function reelPress(player, companion) {
+    const c = current;
+    if (c.phase !== 'fight') return;
+    if (c.pull) {
+      c.tension += .42;
+      player.activity.tug = 1;
+      effects.sfx('kick', { volume: .45, pitch: .65 });
+      if (c.tension >= 1) snapLine(player);
+      return;
+    }
+    c.reels++;
+    c.idle = 0;
+    c.tension = Math.min(.9, c.tension + .1);
+    player.activity.tug = .95;
+    effects.sfx('pop', { volume: .55, pitch: 1 + c.reels * .06 });
+    ripple(c.fishPos.x, c.fishPos.z, .4);
+    if (c.reels >= c.need) landFish(player, companion);
+  }
+
+  function snapLine(player) {
+    const c = current;
+    c.phase = 'idle';
+    c.t = 0;
+    bobber.visible = false;
+    fishingLine.visible = false;
+    player.activity.tug = 0;
+    splashAt(c.fishPos.x, c.fishPos.z, 8, .5);
+    ripple(c.fishPos.x, c.fishPos.z, .8);
+    say(player, player.isGonyani ? '…' : 'デュァ…', 1.4);
+    effects.toast('糸が切れた… あばれている間は、まってから巻こう');
+    effects.sfx('miss');
+  }
+
+  function escapeFish(player) {
+    const c = current;
+    c.phase = 'idle';
+    c.t = 0;
+    bobber.visible = false;
+    fishingLine.visible = false;
+    player.activity.tug = 0;
+    ripple(c.fishPos.x, c.fishPos.z, .8);
+    say(player, player.isGonyani ? '…' : 'デュ…', 1.4);
+    effects.toast('にげられた…');
+    effects.sfx('miss');
+  }
+
+  function landFish(player, companion) {
+    const c = current;
+    // 魚が水から跳ね上がって、さおの先へ。
+    c.phase = 'reel';
+    c.t = 0;
+    c.landing.copy(c.fishPos);
+    effects.sfx('splash', { volume: .6 });
+  }
+
+  function updateFight(dt, player) {
+    const c = current;
+    c.stateLeft -= dt;
+    c.tension = Math.max(0, c.tension - dt * .45);
+    if (c.stateLeft <= 0) {
+      c.pull = !c.pull && c.fish.id !== 'boot';
+      // 大きい魚ほど長くあばれ、ひと休みは短い。
+      c.stateLeft = c.pull
+        ? (.55 + Math.random() * .55) * (1 + c.strength * .5)
+        : (.7 + Math.random() * .5) * (1 - c.strength * .2);
+      if (c.pull) {
+        splashAt(c.fishPos.x, c.fishPos.z, 5, .4);
+        effects.sfx('plop', { volume: .5 });
+      }
+    }
+    if (!c.pull) c.idle += dt;
+    // 巻いた分だけ桟橋へ寄ってくる。あばれている間は左右に走る。
+    c.fishPos.lerpVectors(c.from, REEL_TARGET, c.reels / c.need * .85);
+    if (c.pull) c.fishPos.x += Math.sin(c.t * 6.5) * .3 * c.strength;
+    bobber.position.copy(c.fishPos);
+    bobber.position.y = c.fishPos.y - (c.pull ? .12 : .05) + Math.sin(c.t * (c.pull ? 28 : 5)) * (c.pull ? .02 : .006);
+    if (c.pull && Math.random() < dt * 5) ripple(c.fishPos.x, c.fishPos.z, .32);
+    player.activity.tug = c.pull ? .55 + .18 * Math.sin(c.t * 24) : Math.max(.35, player.activity.tug - dt * 2.5);
+    // 長いあいだ巻かないと、魚はにげていく。
+    if (c.idle > 4.5 || c.t > 16) escapeFish(player);
+  }
+
   function strike(player, companion) {
     const c = current;
     if (c.phase === 'bite') {
-      c.phase = 'reel';
-      c.t = 0;
       const { fish, size } = pickFish();
       c.fish = fish;
       c.size = size;
       buildCatch(fish, size);
+      startFight(player);
       effects.sfx('kick');
     } else if (c.phase === 'wait') {
       // 早すぎると、魚は逃げてしまう。
@@ -713,6 +825,8 @@ export function createMeadowPlay({ world, effects }) {
         effects.toast('にげられた…');
         effects.sfx('miss');
       }
+    } else if (c.phase === 'fight') {
+      updateFight(dt, player);
     } else if (c.phase === 'reel') {
       const k = clamp(c.t / .85, 0, 1);
       player.activity.tug = 1 - k * .4;
@@ -729,6 +843,13 @@ export function createMeadowPlay({ world, effects }) {
         c.t = 0;
         const result = effects.caught(c.fish, c.size);
         const boot = c.fish.id === 'boot';
+        // さおを置いて立ちあがり、カメラの方を向いて両手で見せる。
+        player.setRod(false);
+        fishingLine.visible = false;
+        player.setActivity('showFish', { boot });
+        const cam = effects.camera.position;
+        c.sitYaw = player.yaw;
+        c.showYaw = Math.atan2(cam.x - player.pos.x, cam.z - player.pos.z);
         effects.sfx(boot ? 'miss' : 'catch');
         if (c.fish.id === 'goldenKoi') effects.sparkle(catchGroup.position);
         say(player, boot ? (player.isGonyani ? '…' : 'デュ…') : (player.isGonyani ? '…！' : 'るん るん'), 1.8);
@@ -741,17 +862,24 @@ export function createMeadowPlay({ world, effects }) {
         if (result?.best) effects.toast(`${c.fish.name}、いちばん大きい記録！`);
       }
     } else if (c.phase === 'show') {
-      player.getRodTip(tmp);
-      catchGroup.position.copy(tmp).add(SHOW_OFFSET);
-      catchGroup.position.y += Math.sin(c.t * 3) * .02;
-      hangCatch(c.fish, Math.sin(c.t * 9) * .25 * Math.max(0, 1 - c.t));
-      // つれた魚を高く持ち上げて見せる。
-      player.activity.tug = .95 - .35 * smoothstep(c.t, 1.2, 2.1);
-      if (c.t > 2.1) {
+      // 向きをカメラの方へ回して、両手で胸の前に持つ。魚は横向きで、しっぽを少しふる。
+      const turn = smoothstep(c.t, 0, .35) * (1 - smoothstep(c.t, 2.4, 2.75));
+      player.yaw = c.sitYaw + (THREE.MathUtils.euclideanModulo(c.showYaw - c.sitYaw + Math.PI, Math.PI * 2) - Math.PI) * turn;
+      player.getPawsWorldPos(tmp);
+      tmp.x += Math.sin(player.yaw) * .2;
+      tmp.z += Math.cos(player.yaw) * .2;
+      tmp.y += c.fish.id === 'boot' ? -.05 : .06;
+      catchGroup.position.copy(tmp);
+      if (c.fish.id === 'boot') catchGroup.rotation.set(0, player.yaw + Math.PI / 2, Math.sin(c.t * 3) * .08);
+      else catchGroup.rotation.set(0, player.yaw + Math.PI / 2, Math.sin(c.t * 14) * .18 * Math.max(0, 1 - c.t / 1.6));
+      if (c.t > 2.75) {
+        // また座って、さおを持つ。
         c.phase = 'idle';
         c.t = 0;
         catchGroup.visible = false;
-        fishingLine.visible = false;
+        player.yaw = c.sitYaw;
+        player.setActivity('fish', { tug: 0 });
+        player.setRod(true);
         setLook(companion, null);
       }
     } else if (c.phase === 'idle') {
@@ -836,6 +964,7 @@ export function createMeadowPlay({ world, effects }) {
     else if (act.id === 'jump') jumpOffSwing(player, companion);
     else if (act.id === 'strike') strike(player, companion);
     else if (act.id === 'recast') cast(player);
+    else if (act.id === 'reel') reelPress(player, companion);
   }
 
   function finish(player, companion) {

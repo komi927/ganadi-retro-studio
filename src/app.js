@@ -5,7 +5,7 @@ import {
 } from './audio.js?v=12';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=24';
+import { StudioCharacter } from './characters/character.js?v=25';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=11';
 import { createWorld } from './world/scene.js?v=36';
@@ -14,7 +14,7 @@ import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
 import { createNapHunt } from './world/nap-hunt.js?v=21';
-import { createMeadowPlay } from './world/meadow-play.js?v=8';
+import { createMeadowPlay } from './world/meadow-play.js?v=9';
 import { createRainPlay } from './world/rain-play.js?v=6';
 import { createHabitPlay } from './world/habit-play.js?v=8';
 import { combinePlays } from './world/plays.js?v=1';
