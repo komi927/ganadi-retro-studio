@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=4';
-import { movePlayer, resolveGroundContact } from './physics.js?v=5';
+import { playSfx } from '../audio.js?v=5';
+import { movePlayer, resolveGroundContact } from './physics.js?v=6';
 import { keepOutOfPond } from './pond.js?v=1';
 import { createNapAlbum } from '../ui/nap-album.js?v=2';
 import { createWoodlandMap } from '../ui/woodland-map.js?v=1';
@@ -241,6 +241,7 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
     bun = createActor('ganadi'); cat = createActor('gonyani');
     bun.evening = cat.evening = appState.evening;
     bun.snow = cat.snow = appState.snow;
+    bun.rain = cat.rain = Boolean(appState.rain);
     footprints.clear();
     // The central toys are stationary while the plaza simulation is paused.
     walkingObstacles = world.obstacles.concat([world.cushionState, world.ballState, world.riceState]

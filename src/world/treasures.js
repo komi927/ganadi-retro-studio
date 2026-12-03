@@ -50,6 +50,39 @@ export function createTreasures({ parent, anchors, isFree, maxActive = 7 }) {
       [box(.016, .34, .016), '#E1BC5E', P(0, .17, 0, 1, 1, 1, 0, 0, .25)],
       ...[0, 1, 2, 3].map((i) => [ico(.04), '#E8C766', P(-.04 - i * .02, .25 + i * .06, 0, 1, 1.6, 1)]),
     ],
+    // ここから下は、地面をほると出てくるものと、雨あがりのきのこ。
+    bone: [
+      [box(.05, .05, .24), '#F2ECDD', P(0, .05, 0)],
+      ...[-1, 1].flatMap((side) => [
+        [ico(.042), '#F2ECDD', P(-.03, .05, side * .13)],
+        [ico(.042), '#F2ECDD', P(.03, .05, side * .13)],
+      ]),
+    ],
+    potato: [
+      [ico(.1), '#A9465F', P(0, .07, 0, .75, .68, 1.45)],
+      [ico(.03), '#D9A86C', P(0, .07, .15)],
+      [ico(.03), '#D9A86C', P(0, .07, -.15)],
+    ],
+    marble: [
+      [ico(.075), '#8FD3E8', P(0, .075, 0)],
+      [ico(.04), '#F6A5B8', P(.015, .085, .02, 1, .5, 1)],
+      [ico(.02), '#FFFFFF', P(-.03, .12, .03)],
+    ],
+    coin: [
+      [new THREE.CylinderGeometry(.09, .09, .022, 10), '#E8C25A', P(0, .09, 0, 1, 1, 1, Math.PI / 2)],
+      [new THREE.CylinderGeometry(.055, .055, .026, 10), '#C99E3A', P(0, .09, 0, 1, 1, 1, Math.PI / 2)],
+    ],
+    letter: [
+      [new THREE.CylinderGeometry(.055, .055, .2, 7), '#BFE3D9', P(0, .055, 0, 1, 1, 1, Math.PI / 2)],
+      [new THREE.CylinderGeometry(.025, .03, .07, 6), '#BFE3D9', P(0, .055, .13, 1, 1, 1, Math.PI / 2)],
+      [new THREE.CylinderGeometry(.026, .026, .04, 6), '#B88A5A', P(0, .055, .18, 1, 1, 1, Math.PI / 2)],
+      [box(.05, .05, .12), '#FFF4D6', P(0, .055, -.01)],
+    ],
+    mushroom: [
+      [new THREE.CylinderGeometry(.035, .045, .12, 6), '#F3E9D2', P(0, .06, 0)],
+      [new THREE.SphereGeometry(.1, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), '#D8584A', P(0, .11, 0, 1, .8, 1)],
+      ...[[.05, .17, .03], [-.04, .16, -.04], [0, .19, -.01], [-.05, .15, .05]].map(([x, y, z]) => [ico(.018), '#FFF6E8', P(x, y, z)]),
+    ],
   };
   const baked = Object.fromEntries(Object.entries(recipes).map(([kind, parts]) => [
     kind, bakeParts(parts.map(([geometry, color, matrix]) => ({ geometry, color, matrix }))),
@@ -59,6 +92,14 @@ export function createTreasures({ parent, anchors, isFree, maxActive = 7 }) {
 
   const items = [];
   let spawnTimer = 0;
+
+  // 見せるだけの形（ほり出したところ、たき火のおいもなど）。
+  function makeModel(kind) {
+    const look = kind === 'stone' ? (Math.random() < .5 ? 'stoneBlue' : 'stonePink') : kind;
+    const model = new THREE.Mesh(baked[look] || baked.stoneBlue, bakedMaterial);
+    model.scale.setScalar(1.3);
+    return model;
+  }
 
   function place(kind, x, z, { dropped = false, fixed = null } = {}) {
     const root = new THREE.Group();
@@ -144,6 +185,7 @@ export function createTreasures({ parent, anchors, isFree, maxActive = 7 }) {
     drop(kind, position) {
       return place(kind, position.x, position.z, { dropped: true });
     },
+    makeModel,
     get items() { return items; },
     setVisible(visible) { group.visible = visible; },
   };

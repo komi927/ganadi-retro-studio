@@ -14,7 +14,7 @@
 
   <link rel="stylesheet" href="./styles/app.css?v=11" />
   <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
-  <link rel="stylesheet" href="./styles/meadow.css?v=1" />
+  <link rel="stylesheet" href="./styles/meadow.css?v=2" />
 </head>
 <body>
 
@@ -71,6 +71,7 @@
           <button id="btnVisitSnack" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🍰 おやつ台へ</button>
           <button id="btnEvening" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🌆 夕方</button>
           <button id="btnSnow" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">❄️ 雪</button>
+          <button id="btnRain" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">☔ 雨</button>
           <button id="btnQuickSpawn" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">✨ ＋5体</button>
         </div>
       </div>
@@ -168,6 +169,8 @@
     <ul id="notebookFinds" class="notebook-list compact"></ul>
     <h3>つれたもの</h3>
     <ul id="notebookFish" class="notebook-list compact"></ul>
+    <h3>とどいた手紙</h3>
+    <ol id="notebookLetters" class="notebook-letters"></ol>
   </dialog>
 
   <dialog id="benchPhotoPreview" class="pixel-card" aria-label="ゴンニョンイが撮った写真">
@@ -356,6 +359,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=23"></script>
+  <script type="module" src="./src/app.js?v=24"></script>
 </body>
 </html>

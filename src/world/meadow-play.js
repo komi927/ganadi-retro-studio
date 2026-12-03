@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { applyGlowBlending } from './snowfall.js?v=1';
-import { FISH } from './catalog.js?v=1';
+import { FISH } from './catalog.js?v=2';
 import { ISLET, PIER, POND, inPondWater, onIslet, onPier, pondLevel } from './pond.js?v=1';
 
 const { smoothstep, euclideanModulo, clamp, lerp } = THREE.MathUtils;
@@ -164,6 +164,7 @@ export function createMeadowPlay({ world, effects }) {
       const d = Math.hypot(pos.x - seat.rest.x, pos.z - seat.rest.z);
       if (d < bestDistance) { best = seat; bestDistance = d; }
     }
+    if (best) best.near = bestDistance;
     return best;
   }
 
@@ -176,16 +177,20 @@ export function createMeadowPlay({ world, effects }) {
     return best;
   }
 
-  // 今その場で選べる遊び。
+  // 今その場で選べる遊び。near はその場所までの近さ（ほかの遊びと重なったら近い方を出す）。
   function action(player, companion) {
     if (current) return currentAction();
     if (!player.onGround || shake) return null;
     const pos = player.pos;
-    if (!effects.snow && onPier(pos.x, pos.z, 0) && pos.z > PIER.z1 - 1.5) return { id: 'fish', label: '🎣 つりをする' };
-    if (freeSeat(pos)) return { id: 'swing', label: '🌳 ぶらんこに乗る' };
-    if (Math.hypot(pos.x - wellCenter.x, pos.z - wellCenter.z) < 2.55) return { id: 'well', label: '🪣 井戸をのぞく' };
-    if (nearTree(pos)) return { id: 'tree', label: '🍎 木をゆらす' };
-    if (pos.distanceTo(tentDoor.front) < 1.9) return { id: 'tent', label: '⛺ テントでひと休み' };
+    if (!effects.snow && onPier(pos.x, pos.z, 0) && pos.z > PIER.z1 - 1.5) return { id: 'fish', label: '🎣 つりをする', near: 0 };
+    const seat = freeSeat(pos);
+    if (seat) return { id: 'swing', label: '🌳 ぶらんこに乗る', near: seat.near };
+    const toWell = Math.hypot(pos.x - wellCenter.x, pos.z - wellCenter.z);
+    if (toWell < 2.55) return { id: 'well', label: '🪣 井戸をのぞく', near: toWell - 1.4 };
+    const tree = nearTree(pos);
+    if (tree) return { id: 'tree', label: '🍎 木をゆらす', near: Math.hypot(pos.x - tree.x, pos.z - tree.z) - .9 };
+    const toTent = pos.distanceTo(tentDoor.front);
+    if (toTent < 1.9) return { id: 'tent', label: '⛺ テントでひと休み', near: toTent };
     return null;
   }
 
@@ -605,7 +610,8 @@ export function createMeadowPlay({ world, effects }) {
     c.phase = 'cast';
     c.t = 0;
     c.landing.set(PIER.x - .15 + (Math.random() - .5) * .8, .03, PIER.z1 + 1.75 + Math.random() * .7);
-    c.biteAt = 2.4 + Math.random() * 4.2;
+    // 雨の日は魚がよく動いて、早くかかる。
+    c.biteAt = effects.rain ? 1.5 + Math.random() * 2.8 : 2.4 + Math.random() * 4.2;
     c.nibbles = [];
     for (let k = 0; k < 3; k++) if (Math.random() < .65) c.nibbles.push(.8 + Math.random() * (c.biteAt - 1.2));
     c.fish = null;
@@ -619,7 +625,11 @@ export function createMeadowPlay({ world, effects }) {
 
   function pickFish() {
     const evening = effects.evening;
-    const weights = FISH.map((fish) => fish.weight * (evening && (fish.id === 'catfish' || fish.id === 'goldenKoi') ? 2 : 1));
+    const rain = effects.rain;
+    // 夕方はナマズと金色のコイ、雨の日はナマズとコイがよくつれる。
+    const weights = FISH.map((fish) => fish.weight
+      * (evening && (fish.id === 'catfish' || fish.id === 'goldenKoi') ? 2 : 1)
+      * (rain ? ({ catfish: 2.5, koi: 1.4, boot: .6 })[fish.id] ?? 1 : 1));
     let pick = Math.random() * weights.reduce((a, b) => a + b, 0);
     const fish = FISH.find((_, i) => (pick -= weights[i]) <= 0) || FISH[0];
     const size = fish.max ? Math.round((fish.min + (fish.max - fish.min) * Math.pow(Math.random(), 1.35)) * (fish.max < 10 ? 10 : 1)) / (fish.max < 10 ? 10 : 1) : 0;

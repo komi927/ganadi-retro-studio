@@ -2,9 +2,12 @@ import { THREE } from '../three.js';
 import { WORLD_HALF as HALF } from '../math.js?v=3';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { ISLET, PIER, POND, STONES, STONE_SHORE } from './pond.js?v=1';
+import { PUDDLES } from './rain.js?v=1';
 
 // 広場の東、プラザから見える芝生に立つ、ぶらんこの大きな木。
 export const SWING = { x: 9.6, z: 2.4, yaw: 0 };
+// 池の東のほとりのたき火。丸太のベンチは北側にあり、二匹が並んで火を見る。
+export const CAMPFIRE = { x: -9.4, z: 17.4, seatZ: 16.05, seatHalf: 1.15 };
 
 // Local +Z faces the plaza. One hiding place uses the landmark itself, the other a nearby prop.
 const landmarks = [
@@ -34,6 +37,10 @@ const MEADOW = {
   // 雪の日は池が凍り、すべれる氷になる。
   snow: { light: '#eaf0f7', dark: '#dce5f0', edge: '#bdb6ab', path: '#d6d0c6', worn: '112, 130, 160',
     shore: '#d3d2cb', water: '#cfe3ee', deep: '#bcd6e6', glint: '#eef6fa' },
+  // 雨の日は芝と土が濡れて少し濃くなり、道のくぼみに水たまりができる。
+  rain: { light: '#b2e3aa', dark: '#9fd697', edge: '#bfae82', path: '#dcc79e', worn: '110, 124, 82',
+    shore: '#cbbf93', water: '#7fb6cc', deep: '#6aa2bd', glint: '#a9d3e2',
+    puddle: '#a7bccb', puddleEdge: '#b8a57c', puddleGlint: '#dde9f0' },
 };
 
 function paintMeadow(places, palette) {
@@ -122,6 +129,33 @@ function paintMeadow(places, palette) {
     ctx.moveTo(x - w / 2, z);
     ctx.lineTo(x + w / 2, z);
     ctx.stroke();
+  }
+  // たき火のまわりは、座る場所の土が出ている。
+  ctx.save();
+  ctx.translate(CAMPFIRE.x, CAMPFIRE.z - .35);
+  ctx.scale(2.5, 2.1);
+  const camp = ctx.createRadialGradient(0, 0, .1, 0, 0, 1);
+  camp.addColorStop(0, `rgba(${palette.worn}, .38)`);
+  camp.addColorStop(.6, `rgba(${palette.worn}, .2)`);
+  camp.addColorStop(1, `rgba(${palette.worn}, 0)`);
+  ctx.fillStyle = camp;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  // 雨の日だけの水たまり。ふちは濡れた土、まん中は空を映す。
+  if (palette.puddle) {
+    for (const p of PUDDLES) {
+      for (const [grow, color] of [[.1, palette.puddleEdge], [0, palette.puddle]]) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.z, p.rx + grow, p.rz + grow, p.yaw, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = palette.puddleGlint;
+      ctx.lineWidth = .07;
+      ctx.beginPath();
+      ctx.ellipse(p.x - p.rx * .12, p.z - p.rz * .2, p.rx * .5, p.rz * .32, p.yaw, Math.PI * 1.05, Math.PI * 1.7);
+      ctx.stroke();
+    }
   }
   return canvas;
 }
@@ -407,6 +441,30 @@ export function buildWoodland(parent) {
   origin = { x: 0, z: 0, yaw: 0 }; bucket = null;
   obstacles.push({ x: SWING.x, z: SWING.z, r: .55 });
 
+  // ---- 池のほとりのたき火：石のかこい、まき、丸太のベンチ、まきの山 ----
+  const fire = CAMPFIRE;
+  sheltered(.8, () => {
+    for (let i = 0; i < 9; i++) {
+      const a = i * Math.PI * 2 / 9 + .2;
+      part('rock', i % 2 ? '#a3a79a' : '#b9b7aa', fire.x + Math.cos(a) * .62, .1, fire.z + Math.sin(a) * .62, .34, .24, .3, 0, -a);
+    }
+  });
+  sheltered(0, () => {
+    part('barrel', '#5d4a3f', fire.x, .02, fire.z, 1.0, .03, 1.0);
+    for (let i = 0; i < 3; i++) {
+      const a = i * Math.PI * 2 / 3 + .4;
+      part('barrel', bark, fire.x + Math.cos(a) * .17, .14, fire.z + Math.sin(a) * .17, .13, .7, .13, 0, -a, Math.PI / 2 - .5);
+    }
+  });
+  obstacles.push({ x: fire.x, z: fire.z, r: .68 });
+  part('barrel', bark, fire.x, .27, fire.seatZ, .54, fire.seatHalf * 2, .54, 0, 0, Math.PI / 2);
+  for (const side of [-1, 1]) part('barrel', '#e4bd84', fire.x + side * fire.seatHalf, .27, fire.seatZ, .43, .027, .43, 0, 0, Math.PI / 2);
+  obstacles.push({ x: fire.x, z: fire.seatZ, hw: fire.seatHalf + .05, hd: .3, c: 1, s: 0 });
+  for (const [dy, dz] of [[.13, -.14], [.13, .14], [.36, 0]]) {
+    part('barrel', bark, fire.x - 2.15, dy, fire.z - .95 + dz, .26, 1.0, .26, 0, .35, Math.PI / 2);
+  }
+  obstacles.push({ x: fire.x - 2.15, z: fire.z - .95, r: .5 });
+
   const palettes = [];
   for(const {positions,colors,snowColors} of tiles.values()){
     const g=new THREE.BufferGeometry();
@@ -482,10 +540,14 @@ export function buildWoodland(parent) {
   parent.add(millPivot); meshes.push(millRotor);
   for(const g of Object.values(geos)) g.dispose();
 
-  const meadows = { grass: paintMeadow(places, MEADOW.grass), snow: paintMeadow(places, MEADOW.snow) };
+  const meadows = {
+    grass: paintMeadow(places, MEADOW.grass), snow: paintMeadow(places, MEADOW.snow), rain: paintMeadow(places, MEADOW.rain),
+  };
   const woodland = {
     places, obstacles, meshes, meadows, meadow: meadows.grass, millRotor, fruitTrees,
-    swing: { x: SWING.x, z: SWING.z, pivot: swingPivot, seats },
+    swing: { x: SWING.x, z: SWING.z, pivot: swingPivot, seats }, campfire: CAMPFIRE,
+    // 地図にも同じ地面を描く（雨の日は水たまりつき）。
+    setGround(kind) { woodland.meadow = meadows[kind] || meadows.grass; },
     setSnow(on) {
       woodland.meadow = on ? meadows.snow : meadows.grass;
       for (const { geometry, grass, snow } of palettes) geometry.setAttribute('color', on ? snow : grass);
