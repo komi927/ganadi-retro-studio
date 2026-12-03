@@ -14,6 +14,7 @@
 
   <link rel="stylesheet" href="./styles/app.css?v=11" />
   <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
+  <link rel="stylesheet" href="./styles/meadow.css?v=1" />
 </head>
 <body>
 
@@ -24,6 +25,10 @@
     <!-- Crisp Floating Speech Bubble (Clamped inside Viewport Edges) -->
     <div id="speechBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
     <div id="plazaBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
+    <!-- ひろったものを、キャラの頭の上に小さく出す -->
+    <div id="pickupLabel" class="pickup-label hidden" aria-live="polite"></div>
+    <!-- テントでひと休みするときの暗転 -->
+    <div id="sceneFade" class="hidden" aria-hidden="true"></div>
 
     <button id="btnToggleHud" type="button" class="pixel-btn glass-panel rounded-xl text-xs font-extrabold" aria-label="UIを隠す" title="UIを隠す（Hキー）" aria-controls="hudChrome settingsDrawer" aria-pressed="false">
       <span aria-hidden="true">👁</span>
@@ -60,6 +65,7 @@
         <button id="btnPlazaMenu" type="button" class="pixel-btn glass-panel rounded-xl px-2.5 text-xs font-extrabold" aria-controls="worldStops" aria-expanded="false">広場メニュー</button>
         <div id="worldStops" class="glass-panel pixel-card rounded-xl p-1.5" role="group" aria-label="広場メニュー" hidden>
           <button id="btnNapHunt" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🔎 かくれんぼで遊ぶ</button>
+          <button id="btnNotebook" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">📒 あそび帳</button>
           <button id="btnCompanion" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🐾 相方を呼ぶ</button>
           <button id="btnVisitBench" type="button" aria-label="ゴンニョンイのベンチへ" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🪑 ベンチへ</button>
           <button id="btnVisitSnack" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🍰 おやつ台へ</button>
@@ -151,6 +157,17 @@
     <figure id="napPrint" hidden><img id="napPrintImage" alt="" /><figcaption id="napPrintCaption"></figcaption></figure>
     <div id="napThumbs" class="nap-actions" aria-label="場所別の写真"></div>
     <div class="nap-actions"><button id="napSave" type="button">PNGを保存</button><button id="napShare" type="button" hidden>共有</button><button id="napReplay" type="button">もう一度探す</button></div>
+  </dialog>
+
+  <dialog id="notebook" aria-labelledby="notebookTitle">
+    <header><h2 id="notebookTitle">📒 あそび帳</h2><button id="notebookClose" type="button">閉じる</button></header>
+    <p id="notebookNote"></p>
+    <h3>あそび</h3>
+    <ul id="notebookPlays" class="notebook-list"></ul>
+    <h3>ひろったもの</h3>
+    <ul id="notebookFinds" class="notebook-list compact"></ul>
+    <h3>つれたもの</h3>
+    <ul id="notebookFish" class="notebook-list compact"></ul>
   </dialog>
 
   <dialog id="benchPhotoPreview" class="pixel-card" aria-label="ゴンニョンイが撮った写真">
@@ -339,6 +356,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=22"></script>
+  <script type="module" src="./src/app.js?v=23"></script>
 </body>
 </html>

@@ -1,19 +1,22 @@
 import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
-import { playSfx, setAudioEnabled, toggleAudio } from './audio.js?v=3';
+import { playSfx, setAudioEnabled, toggleAudio } from './audio.js?v=4';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=15';
+import { StudioCharacter } from './characters/character.js?v=16';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=10';
-import { createWorld } from './world/scene.js?v=15';
+import { createWorld } from './world/scene.js?v=16';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=4';
+import { createNapHunt } from './world/nap-hunt.js?v=5';
+import { createMeadowPlay } from './world/meadow-play.js?v=1';
+import { keepOutOfPond } from './world/pond.js?v=1';
+import { createNotebook } from './ui/notebook.js?v=1';
 import { createFootprints } from './world/footprints.js?v=11';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=4';
+import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=5';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
@@ -39,6 +42,48 @@ function initApp() {
   const sharedNap = createSharedNap();
   const waryStep = createWaryStep();
   const footprints = createFootprints(worldScene);
+  // 井戸・果樹園・テント・ぶらんこ・池のちいさな遊び。画面や帳面への反映はここから渡す。
+  const meadowPlay = createMeadowPlay({
+    world,
+    effects: {
+      bubble(actor, text, duration) {
+        if (actor === player) setBubble(text, duration);
+        else if (actor && actor === companion) setPlazaReply('companion', text, duration);
+      },
+      echo(point, text, duration, scale) { setPlazaReply({ point }, text, duration, scale); },
+      toast: (text) => showToast(text),
+      stamp: (id) => stamp(id),
+      sfx: (type, options) => playSfx(type, options),
+      focus(focus) {
+        plazaState.focus = focus;
+        if (!focus) return;
+        appState.autoRotate = false;
+        document.getElementById('chkAutoRot').checked = false;
+        framePlazaFocus();
+      },
+      turnCamera(yawDeg, pitchDeg) {
+        appState.targetYawDeg = ((yawDeg % 360) + 360) % 360;
+        appState.targetPitchDeg = pitchDeg;
+      },
+      setEvening: (evening) => setEvening(evening),
+      get evening() { return appState.evening; },
+      get snow() { return appState.snow; },
+      setFade(amount) {
+        const fade = document.getElementById('sceneFade');
+        if (!fade) return;
+        fade.style.opacity = String(amount);
+        fade.classList.toggle('hidden', amount <= .001);
+      },
+      sparkle(point) { spawnRiceSparkles({ x: point.x, y: point.y - .7, z: point.z }); },
+      drop: (kind, position) => world.treasures.drop(kind, position),
+      caught(fish, size) {
+        const result = notebook.addFish(fish.id, size);
+        showToast(fish.id === 'boot' ? '👢 長ぐつがつれた…' : `${fish.icon} ${fish.name}（${size}cm）がつれた！`);
+        return result;
+      },
+      release: (actor) => world.critters.release(actor),
+    },
+  });
 
   // ---- PLAYABLE CHARACTERS & AUTONOMOUS CROWD ----
   const characterAssets = { ganadi: assets, gonyani: buildGonyaniAssets(assets) };
@@ -47,6 +92,13 @@ function initApp() {
   ]));
   let player = players.ganadi;
   players.gonyani.setVisible(false);
+  for (const actor of Object.values(players)) {
+    actor.onFidget = (type) => {
+      if (actor !== player) return;
+      if (type === 'chase') stamp('tailChase');
+      if (type === 'groom') stamp('groom');
+    };
+  }
   player.pos.set(0, 0, 0.6);
   const crowd = [];
   let companion = null;
@@ -55,6 +107,10 @@ function initApp() {
   const plazaState = { snack: 0, attention: 0, focus: null };
   const snackActions = ['🍓 いちごをのせる', '🍰 おやつを分ける', '↺ もう一度つくる'];
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+  world.onCritterEvent = (type, actor) => {
+    if (actor === player && (type === 'butterfly' || type === 'sparrow' || type === 'firefly')) stamp(type);
+  };
 
   const { prefs, remember } = createPrefsStore();
   const appState = {
@@ -120,13 +176,54 @@ function initApp() {
   const pitchValLabelEl = document.getElementById('pitchValLabel');
   const chkVirtualPadEl = document.getElementById('chkVirtualPad');
 
-  function showToast(msg) {
+  // 続けて出たお知らせは、前のものを少し読めてから順に出す。
+  const toastQueue = [];
+  let toastBusyUntil = 0;
+  function renderToast(msg) {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
     el.className = 'toast-anim glass-panel pixel-card rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold text-[#222532]';
     el.textContent = msg;
     container.innerHTML = '';
     container.appendChild(el);
+    toastBusyUntil = performance.now() + 1300;
+  }
+  function showToast(msg) {
+    const wait = toastBusyUntil - performance.now();
+    if (wait <= 0 && !toastQueue.length) {
+      renderToast(msg);
+      return;
+    }
+    if (toastQueue.includes(msg)) return;
+    toastQueue.push(msg);
+    if (toastQueue.length > 2) toastQueue.shift();
+    if (toastQueue.length === 1) setTimeout(flushToast, Math.max(0, wait));
+  }
+  function flushToast() {
+    const msg = toastQueue.shift();
+    if (!msg) return;
+    renderToast(msg);
+    if (toastQueue.length) setTimeout(flushToast, 1300);
+  }
+
+  const notebook = createNotebook();
+  // はじめての遊びを、あそび帳に書きとめる。
+  function stamp(id) {
+    const play = notebook.stamp(id);
+    if (play) {
+      showToast(`📒 あそび帳に「${play.icon} ${play.name}」`);
+      playSfx('stamp');
+    }
+    return play;
+  }
+
+  const pickupEl = document.getElementById('pickupLabel');
+  let pickupTimer = 0;
+  function showPickup(text) {
+    if (!pickupEl) return;
+    pickupEl.textContent = text;
+    pickupEl.classList.remove('hidden');
+    pickupTimer = 1.3;
   }
 
   function setBubble(text, duration = 3.6) {
@@ -135,10 +232,14 @@ function initApp() {
     speechBubbleEl.classList.toggle('hidden', !text);
   }
 
-  function setPlazaReply(speaker, text, duration = 2.6) {
+  // speaker は 'resident'・'companion'、または { point }（井戸のこだまなど、その場所から聞こえる声）。
+  function setPlazaReply(speaker, text, duration = 2.6, scale = 1) {
     plazaReply = speaker ? { speaker, remaining: duration } : null;
     plazaBubbleEl.textContent = text || '';
     plazaBubbleEl.classList.toggle('hidden', !speaker);
+    const echo = typeof speaker === 'object' && speaker !== null;
+    plazaBubbleEl.classList.toggle('echo', echo);
+    plazaBubbleEl.style.setProperty('--echo-scale', String(echo ? scale : 1));
   }
 
   function syncCameraSliders(force = false) {
@@ -282,6 +383,7 @@ function initApp() {
     sharedNap.reset();
     idleExchange.reset();
     actor.petFor = 1.4;
+    stamp('pet');
     const reaction = actor.isGonyani ? '…' : '♪';
     if (actor === player) {
       setBubble(reaction, 1.4);
@@ -337,6 +439,7 @@ function initApp() {
     }
     releaseHeldControls();
     photoPreview.showModal();
+    stamp('photo');
   }
 
   function setQuadMode(enabled, notify = true) {
@@ -366,8 +469,12 @@ function initApp() {
     next.vel.copy(player.vel);
     next.yaw = player.yaw;
     next.onGround = player.onGround;
+    world.critters.release(player);
+    player.setActivity(null);
     player.setVisible(false);
     player = next;
+    player.setActivity(null);
+    player.fidgetsEnabled = appState.mode === 'world';
     player.setStyle(appState.styleMode);
     player.setWireframe(appState.wireframeOn);
     player.updateAnimation(0, Math.hypot(player.vel.x, player.vel.z), false, appState.mode === 'studio');
@@ -392,6 +499,11 @@ function initApp() {
       benchClimb.dismount();
       return;
     }
+    // ぶらんこでは飛びおりる。ほかの遊びはやめる。
+    if (meadowPlay.active || meadowPlay.shaking) {
+      meadowPlay.jump(player, companion);
+      return;
+    }
     cancelCheekNuzzle();
     cancelSnackTime();
     cancelBenchPhoto();
@@ -412,6 +524,7 @@ function initApp() {
     companion.snow = appState.snow;
     companion.pos.copy(position);
     companion.yaw = appState.yawDeg * RAD;
+    companion.fidgetsEnabled = appState.mode === 'world';
     companion.setVisible(appState.mode === 'world');
     companion.updateAnimation(0, 0, false, false);
     companionButton.textContent = '🐾 相方を帰す';
@@ -428,6 +541,8 @@ function initApp() {
     waryStep.reset();
     idleExchange.reset();
     if (benchClimb.hasRider(companion)) cancelBenchClimb();
+    meadowPlay.cancel(player, companion);
+    world.critters.release(companion);
     companion.dispose(worldScene, charScene);
     companion = null;
     companionBeat = null;
@@ -448,7 +563,7 @@ function initApp() {
   }
 
   function companionSpot(target) {
-    if (plazaState.focus) return target.copy(plazaState.focus.companion);
+    if (plazaState.focus?.companion) return target.copy(plazaState.focus.companion);
     const angle = appState.yawDeg * RAD;
     const edge = WORLD_HALF - 1.25;
     const dx = -Math.cos(angle) * 1.58;
@@ -513,6 +628,7 @@ function initApp() {
       companionBeat = null;
     }
     benchClimb.start(player, companion);
+    stamp('climb');
     const { x, z } = plaza.bench.position;
     plazaState.focus = {
       point: new THREE.Vector3(x + .10, 0, z + .5),
@@ -558,6 +674,7 @@ function initApp() {
     if (companionBeat) companion.setEmote('normal');
     companionBeat = null;
     const { yaw, center } = cheekNuzzle.start(player, companion, appState.yawDeg * RAD);
+    stamp('cheek');
     plazaState.focus = {
       point: center, companion: companion.pos.clone(), width: 4.05, height: 2.75, centerY: 1.14,
     };
@@ -605,6 +722,7 @@ function initApp() {
   }
 
   function cancelPlazaInteraction() {
+    meadowPlay.cancel(player, companion);
     cancelBenchClimb();
     cancelCheekNuzzle();
     cancelSnackTime();
@@ -628,6 +746,7 @@ function initApp() {
 
   function getPlazaAction() {
     if (appState.mode !== 'world' || cheekNuzzle.active || benchPhoto.active) return null;
+    if (meadowPlay.active || meadowPlay.shaking) return meadowPlay.action(player, companion) ? 'meadow' : null;
     if (benchClimb.active) return benchClimb.seated ? 'dismount' : null;
     const table = plaza.snackTable.position;
     const snackDistance = Math.hypot(player.pos.x - table.x, player.pos.z - table.z);
@@ -643,6 +762,8 @@ function initApp() {
       ? Math.hypot(player.pos.x - ballPos.x, player.pos.z - ballPos.z) - ballRadius : Infinity;
     if (snackDistance <= 1.95 && snackDistance - .9 <= snowball) return 'snack';
     if (snowball < Infinity) return 'snowman';
+    // 井戸・果樹園・テント・ぶらんこ・桟橋では、その場所の遊びを先に出す。
+    if (meadowPlay.action(player, companion)) return 'meadow';
     return !companion?.sharedNap && !companion?.waryStep && cheekNuzzle.canStart(player, companion) ? 'cheek' : null;
   }
 
@@ -653,8 +774,10 @@ function initApp() {
       climb: 'のぼる', dismount: 'おりる',
       snack: snackActions[plazaState.snack], cheek: 'ほっぺを寄せる', snowman: '⛄ 雪だるまにする',
     };
-    const label = labels[action] || '';
+    const meadow = action === 'meadow' ? meadowPlay.action(player, companion) : null;
+    const label = meadow ? meadow.label : (labels[action] || '');
     plazaActionButton.classList.toggle('hidden', !action);
+    plazaActionButton.classList.toggle('urgent', Boolean(meadow?.urgent));
     if (plazaActionButton.textContent !== label) plazaActionButton.textContent = label;
   }
 
@@ -665,12 +788,14 @@ function initApp() {
     else if (action === 'snack') serveSnack();
     else if (action === 'cheek') startCheekNuzzle();
     else if (action === 'snowman') buildSnowman();
+    else if (action === 'meadow') meadowPlay.use(player, companion);
     syncPlazaAction();
   }
 
   function buildSnowman() {
     cancelPlazaInteraction();
     world.buildSnowman(appState.yawDeg * RAD);
+    stamp('snowman');
     playSfx('snowman');
     showToast('⛄ ゆきガナディができた');
     setBubble(player.isGonyani ? '…' : 'るん るん', 2.2);
@@ -700,6 +825,7 @@ function initApp() {
     if (!companion) createCompanion(plazaState.focus.companion);
     if (companionBeat) companion.setEmote('normal');
     companionBeat = null;
+    stamp('snack');
     player.yaw = -.36;
     companion.yaw = .36;
     setBubble(null);
@@ -843,6 +969,7 @@ function initApp() {
     setPlazaReply(null);
     setFormMenu(false);
     const isWorld = mode === 'world';
+    for (const actor of [player, companion]) if (actor) actor.fidgetsEnabled = isWorld;
     const residentTakesPhoto = isWorld && canPreviewPhoto;
     scenePhotoButton.textContent = residentTakesPhoto ? '📸 撮影' : '📷 写真';
     scenePhotoButton.title = residentTakesPhoto ? 'ゴンニョンイに撮ってもらう' : '今の画面を背景ごとPNGで保存';
@@ -919,6 +1046,10 @@ function initApp() {
     }
     syncPlazaAction();
   });
+  document.getElementById('btnNotebook')?.addEventListener('click', () => {
+    releaseHeldControls();
+    notebook.open();
+  });
   document.getElementById('btnVisitBench').addEventListener('click', () => visitPlazaSpot('bench'));
   document.getElementById('btnVisitSnack').addEventListener('click', () => visitPlazaSpot('snack'));
   function allActors() {
@@ -937,6 +1068,8 @@ function initApp() {
   function setSnow(snow, notify = false) {
     appState.snow = snow;
     snowButton?.setAttribute('aria-pressed', String(snow));
+    // 池が凍るので、つりはやめる。
+    if (meadowPlay.id === 'fish') meadowPlay.cancel(player, companion);
     world.setWeather({ snow });
     footprints.setSnow(snow);
     for (const actor of allActors()) actor.snow = snow;
@@ -1075,7 +1208,7 @@ function initApp() {
 
   document.getElementById('btnExportPng').addEventListener('click', () => {
     finishPlayerWalkTransition();
-    const excluded = [worldPropsGroup, treeOccluders, companion?.root, ...crowd.map((c) => c.root),
+    const excluded = [worldPropsGroup, treeOccluders, world.ambientGroup, companion?.root, ...crowd.map((c) => c.root),
       ...allActors().map((actor) => actor.breathGroup)];
     let image;
     try {
@@ -1152,6 +1285,7 @@ function initApp() {
     tap: petAtPoint,
     handleGlobalKey: (event) => {
       if (napHunt.active) return napHunt.handleKey(event);
+      if (notebook.isOpen) return true;
       if (!photoPreview?.open) return menus.handleKey(event);
       if (event.code === 'KeyP' && !event.repeat) saveResidentPhoto();
       return true;
@@ -1168,6 +1302,18 @@ function initApp() {
 
   const napHunt = createNapHunt({
     world, graphics, canvas, appState, footprints, releaseHeldControls,
+    hooks: {
+      start() {
+        cancelPlazaInteraction();
+        for (const actor of [player, companion]) world.critters.release(actor);
+        world.setLifeVisible(false);
+      },
+      stop() {
+        world.setLifeVisible(true);
+        meadowPlay.reset(player, companion);
+      },
+      found: () => stamp('napHunt'),
+    },
     plazaActors: () => [player, companion, ...crowd].filter(actor => actor?.root.visible),
     createActor: id => new StudioCharacter(CHARACTERS[id], characterAssets[id], worldScene, charScene, false, appState.styleMode),
   });
@@ -1197,7 +1343,17 @@ function initApp() {
   const _projVec = new THREE.Vector3();
   const companionGoal = new THREE.Vector3();
 
-  const interactWithWorld = createWorldInteractions(world, setBubble);
+  const interactWithWorld = createWorldInteractions(world, setBubble, (type, actor) => {
+    if (actor === player) stamp(type);
+  });
+
+  function collectFind(kind) {
+    const result = notebook.addFind(kind);
+    if (!result) return;
+    playSfx('pickup');
+    showPickup(`${result.icon} ${result.name} +1`);
+    if (result.first) showToast(`${result.icon} はじめての「${result.name}」をひろった`);
+  }
 
   function updatePlaza(dt, timeSec) {
     const bench = plaza.bench.position;
@@ -1230,7 +1386,7 @@ function initApp() {
       companion.updateAnimation(dt, 0, false, false, benchClimb.isSeated(companion));
       return;
     }
-    if (cheekNuzzle.active || snackTime.active || benchPhoto.active || companion.sharedNap) {
+    if (cheekNuzzle.active || snackTime.active || benchPhoto.active || companion.sharedNap || meadowPlay.holdsCompanion) {
       companion.updateAnimation(dt, 0, false, false);
       return;
     }
@@ -1336,7 +1492,8 @@ function initApp() {
       const climbing = benchClimb.active;
       const nuzzling = cheekNuzzle.active;
       const photographing = benchPhoto.active;
-      const staged = climbing || nuzzling || photographing;
+      const playing = meadowPlay.holdsPlayer;
+      const staged = climbing || nuzzling || photographing || playing;
       const { moving, sprinting } = movePlayer(player, appState, staged ? 0 : dt);
       let shutter = false;
       if (climbing) {
@@ -1358,6 +1515,8 @@ function initApp() {
           // Keep the two-shot framing until the player moves again.
           plazaState.focus.companion.copy(companion.pos);
         }
+      } else if (playing) {
+        // 遊びの最中は、遊びの側がキャラを動かす。歩き出したら meadowPlay.update がやめさせる。
       } else {
         if (nuzzling) cancelCheekNuzzle();
         if (photographing) cancelBenchPhoto();
@@ -1367,6 +1526,9 @@ function initApp() {
         }
         interactWithWorld(player, dt, true);
       }
+      meadowPlay.update(dt, player, companion, { moving, staged: climbing || nuzzling || photographing });
+      // 遊びが終わったあとに姿勢が残っていたら、歩き出した時点で戻す。
+      if (moving && player.activity && !meadowPlay.holdsPlayer) player.setActivity(null);
       const speed = Math.hypot(player.vel.x, player.vel.z);
       const freePlay = !staged && !snackTime.active && !companionBeat;
       const quiet = !moving && speed < .16;
@@ -1386,6 +1548,14 @@ function initApp() {
       if (shutter) captureBenchPhoto();
 
       updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt);
+      // 相方や広場の子たちは池に入らない（凍っている日は別）。
+      if (!appState.snow) {
+        if (companion && !meadowPlay.holdsCompanion) keepOutOfPond(companion.pos);
+        for (const npc of crowd) keepOutOfPond(npc.pos);
+      }
+      const found = world.updateLife(dt, timeSec, companion ? [player, companion] : [player], player);
+      for (const { kind } of found) collectFind(kind);
+      if (companion?.sharedNap) stamp('sharedNap');
       footprints.step(player, moving && !staged && player.renderPose !== 'bun');
       footprints.step(companion, !staged && (companion?.renderPose === 'walk' || companion?.renderPose === 'run'));
       for (const npc of crowd) footprints.step(npc, npc.renderPose === 'walk' || npc.renderPose === 'run');
@@ -1431,6 +1601,17 @@ function initApp() {
         projectBubble(speechBubbleEl, player.getHeadTopWorldPos(_projVec));
       }
     }
+    if (pickupTimer > 0) {
+      pickupTimer -= dt;
+      if (pickupTimer <= 0) {
+        pickupEl.classList.add('hidden');
+      } else {
+        player.getHeadTopWorldPos(_projVec);
+        _projVec.y += .3 + (1.3 - pickupTimer) * .35;
+        projectBubble(pickupEl, _projVec);
+        pickupEl.style.opacity = String(Math.min(1, pickupTimer * 2.5));
+      }
+    }
     if (plazaReply) {
       plazaReply.remaining -= dt;
       if (plazaReply.remaining <= 0) {
@@ -1439,8 +1620,10 @@ function initApp() {
         if (plazaReply.speaker === 'resident') {
           plaza.head.getWorldPosition(_projVec);
           _projVec.y += .82 * plaza.resident.scale.y;
-        } else {
+        } else if (plazaReply.speaker === 'companion') {
           companion.getHeadTopWorldPos(_projVec);
+        } else {
+          _projVec.copy(plazaReply.speaker.point);
         }
         projectBubble(plazaBubbleEl, _projVec, true);
       }
@@ -1476,6 +1659,8 @@ function initApp() {
   switchMode(appState.mode);
   setSnackStage(0);
   if (new URLSearchParams(location.search).get('play') === 'nap') napHunt.start();
+  // はじめて来た人に、遊びの探し方をひとことだけ伝える。
+  else if (notebook.empty) setTimeout(() => showToast('📒 広場のあちこちに、ちいさな遊びがあるよ（記録は広場メニューの「あそび帳」）'), 2600);
   requestAnimationFrame(animate);
 }
 

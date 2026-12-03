@@ -4,11 +4,21 @@ import { HEAD_LOCAL_CY, HEAD_PIVOT_Y, HEAD_RY, FLOOR_POSES } from './design.js';
 import { getFaceMaterial } from './faces.js?v=9';
 import { groundShadowHex } from '../world/atmosphere.js?v=1';
 import { applyGlowBlending } from '../world/snowfall.js?v=1';
+import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 
-const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek']);
+// 遊びの最中のしぐさは、4足歩きでも2足の体で見せる。
+const ACTIVITY_POSES = new Set(['peek', 'push', 'fish', 'swing', 'bonk', 'swat', 'shake']);
+const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek', ...ACTIVITY_POSES]);
 const BREATH_LIFE = 1.15;
+// 何もしないで立っていると、それぞれの性格のしぐさをする。
+const FIDGETS = {
+  ganadi: [['sniff', 1.9], ['chase', 2.5], ['yawn', 1.7], ['look', 2.3]],
+  gonyani: [['groom', 2.4], ['flick', 1.5], ['yawn', 1.6], ['look', 2.0]],
+};
+const LOOK_POSES = new Set(['idle', 'sit', 'perch', 'stare', 'wary', 'fish', 'swing', 'peek', 'fidget']);
 let breathTexture = null;
 const mouth = new THREE.Vector3();
+const rodTipLocal = new THREE.Vector3();
 
 function softPuffTexture() {
   const canvas = document.createElement('canvas');
@@ -343,6 +353,24 @@ export class StudioCharacter {
     this.sharedNap = false;
     this.waryStep = 0;
     this.photoLook = null;
+    // 遊び（井戸をのぞく・つり・ぶらんこなど）の姿勢。{ pose, t, ... } を遊びの側が置く。
+    this.activity = null;
+    // 見つめる先（ちょうちょ、浮き、井戸の水面など）。頭だけをそちらへ向ける。
+    this.lookTarget = null;
+    this.lookOwner = null;
+    // ちょうちょが頭にとまったときなど、見とれている間の表情。
+    this.charmed = false;
+    this.butterfly = null;
+    this.lookAmount = 0;
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    // 広場でだけ、立ち止まったときのしぐさを許す。
+    this.fidgetsEnabled = false;
+    this.fidget = null;
+    this.idleFor = 0;
+    this.fidgetWait = 3.5 + Math.random() * 3;
+    this.onFidget = null;
+    this.spinOffset = 0;
     this.evening = false;
     this.snow = false;
     this.floorPose = false;
@@ -412,6 +440,71 @@ export class StudioCharacter {
     this.devilHornsGroup.visible = (propType === 'devil');
     this.devilWingsGroup.visible = (propType === 'devil');
     this.roseGroup.visible = (propType === 'rose');
+  }
+
+  // つりざおは右手に持たせる。使うときに初めて作る。
+  setRod(visible) {
+    if (!this.rodGroup) {
+      if (!visible) return;
+      this.rodGroup = new THREE.Group();
+      this.rodGroup.position.set((this.isGonyani ? .6 : 1.1) * S, -6.6 * S, .9 * S);
+      const pole = new THREE.Mesh(
+        ensureFlatNormalAttribute(new THREE.CylinderGeometry(.011, .021, 1, 5).translate(0, .5, 0), true),
+        createCelMaterial('#C99A62', '#A97B4B', '#7E5838'),
+      );
+      pole.name = 'Fishing_Rod';
+      pole.scale.y = 1.4;
+      // 腕を前に出したとき、さおが頭より高く斜め上を向く（後ろから見ても先が見える）。
+      pole.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -.34, .94).normalize());
+      const reel = new THREE.Mesh(
+        ensureFlatNormalAttribute(new THREE.CylinderGeometry(.034, .034, .03, 7), true),
+        createCelMaterial('#E9E4DC', '#C5C0BC', '#97939A'),
+      );
+      reel.rotation.z = Math.PI / 2;
+      reel.position.set(0, .12, .02);
+      pole.add(reel);
+      this.rodTip = new THREE.Object3D();
+      this.rodTip.position.set(0, 1, 0);
+      pole.add(this.rodTip);
+      this.rodGroup.add(pole);
+      this.armRPivot.add(this.rodGroup);
+    }
+    this.rodGroup.visible = visible;
+  }
+
+  getRodTip(target) {
+    if (!this.rodTip) return this.getHeadTopWorldPos(target);
+    this.root.updateMatrixWorld(true);
+    return this.rodTip.getWorldPosition(target);
+  }
+
+  setActivity(pose, extra = {}) {
+    this.activity = pose ? { pose, t: 0, ...extra } : null;
+    if (pose) this.cancelFidget();
+  }
+
+  cancelFidget() {
+    if (!this.fidget) return;
+    this.fidget = null;
+    this.spinOffset = 0;
+    this.idleFor = 0;
+    this.fidgetWait = 6 + Math.random() * 6;
+  }
+
+  // 遊びのあとなどに、決まったしぐさをさせる（あくび、けづくろい）。
+  playFidget(type) {
+    const entry = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'].find(([kind]) => kind === type);
+    if (!entry) return;
+    this.fidget = { type, duration: entry[1], t: 0 };
+    this.lastFidget = type;
+  }
+
+  startFidget() {
+    const options = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'].filter(([type]) => type !== this.lastFidget);
+    const [type, duration] = options[Math.floor(Math.random() * options.length)];
+    this.lastFidget = type;
+    this.fidget = { type, duration, t: 0 };
+    this.onFidget?.(type, this);
   }
 
   setEmote(emoteId) {
@@ -498,8 +591,10 @@ export class StudioCharacter {
 
     const em = this.emotes.find((emote) => emote.id === this.activeEmote) || this.emotes[0];
     let pose = em.pose;
+    if (this.activity) this.activity.t += dt;
     if (perched) pose = 'perch';
     else if (paired) pose = 'cheek';
+    else if (this.activity) pose = this.activity.pose;
     else if (pose === 'bun') pose = this.snackGesture ? 'sit' : 'bun';
     else if (moving) pose = sprinting ? 'run' : 'walk';
     else if (!this.onGround) pose = 'jump';
@@ -510,6 +605,21 @@ export class StudioCharacter {
     const bowProgress = this.photoLook === null ? this.emoteAge / .86 : this.photoLook * .5;
     const finishedBow = pose === 'bow' && bowProgress >= 1;
     if (finishedBow) pose = 'idle';
+    // 立ち止まってしばらくすると、ひとりでしぐさを始める。何か起きたらすぐやめる。
+    const restless = this.fidgetsEnabled && !isStudioMode && pose === 'idle' && this.onGround && !finishedBow
+      && !this.petFor && !this.lookTarget && !this.idleGlance && this.photoLook === null && this.activeEmote === 'normal';
+    if (restless) {
+      this.idleFor += dt;
+      if (!this.fidget && this.idleFor >= this.fidgetWait) this.startFidget();
+    } else {
+      this.idleFor = 0;
+      this.cancelFidget();
+    }
+    if (this.fidget) {
+      this.fidget.t += dt;
+      if (this.fidget.t >= this.fidget.duration) this.cancelFidget();
+      else pose = 'fidget';
+    }
     const useBipedPose = BIPED_POSES.has(pose);
     const qTarget = Number(this.quadMode && !useBipedPose);
     const blend = useBipedPose && !paired ? 1 : Math.min(1, dt * 11);
@@ -571,6 +681,10 @@ export class StudioCharacter {
         this.setFace(this.idleGlance < 0 ? 'gonyani-glance-left' : 'gonyani-glance-right');
       } else if (!this.isGonyani) {
         headYaw += this.idleGlance;
+      }
+      if (this.charmed) {
+        this.setFace(this.isGonyani ? 'gonyani-stare' : 'happy');
+        tailWag = Math.sin(t * (this.isGonyani ? .8 : 2.6)) * (this.isGonyani ? .12 : .44);
       }
     } else if (pose === 'stare') {
       headYaw = .14;
@@ -747,6 +861,161 @@ export class StudioCharacter {
       const pet = Math.sin(clamp((1.4 - this.petFor) / .52, 0, 1) * Math.PI);
       bodyY = bounce * (sprinting ? .16 : .09);
       this.bunGroup.scale.set(1 - breathe + .035 * pet, 1 + breathe + .04 * bounce - .06 * pet, 1);
+    } else if (pose === 'fidget') {
+      const { type, t: age, duration } = this.fidget;
+      const k = clamp(age / duration, 0, 1);
+      const ease = Math.sin(Math.PI * k);
+      bodyY = Math.sin(t) * 0.45 * S;
+      if (type === 'sniff') {
+        // 地面のにおいをかいで、鼻先を左右に動かす。
+        bodyPitch = .17 * ease;
+        headPitch = .44 * ease + Math.sin(age * 27) * .035 * ease;
+        headYaw = Math.sin(age * 2.4) * .34 * ease;
+        earLFlap = earRFlap = .12 * ease;
+        tailWag = Math.sin(age * 9) * .42;
+      } else if (type === 'chase') {
+        // しっぽを追いかけて二回まわり、少しふらつく。
+        const spin = clamp(age / (duration * .72), 0, 1);
+        this.spinOffset = -4 * Math.PI * spin * spin * (3 - 2 * spin);
+        const spinning = spin < 1;
+        const dizzy = spinning ? 0 : 1 - clamp((age - duration * .72) / (duration * .28), 0, 1);
+        bodyPitch = spinning ? .14 : 0;
+        bodyY = spinning ? Math.abs(Math.sin(age * 15)) * .9 * S : 0;
+        headYaw = spinning ? -.52 : 0;
+        headRoll = Math.sin(age * 8) * .16 * dizzy;
+        bodyRoll = Math.sin(age * 8 + 1) * .05 * dizzy;
+        footLP = spinning ? Math.sin(age * 15) * .6 : 0;
+        footRP = -footLP;
+        armLP = -footLP * .8;
+        armRP = footLP * .8;
+        tailWag = Math.sin(age * 20) * .6;
+        this.setFace(spinning ? 'happy' : 'normal');
+      } else if (type === 'yawn') {
+        headPitch = -.34 * ease;
+        armLP = armRP = -2.35 * ease;
+        armLZ = -.18 - .3 * ease;
+        armRZ = .18 + .3 * ease;
+        bodyY += .018 * ease;
+        footLift = .01 * ease;
+        if (k > .18 && k < .82) this.setFace(this.isGonyani ? 'gonyani-sleep' : 'sleep');
+      } else if (type === 'look') {
+        // 首をめぐらせて、まわりを見る。
+        headYaw = Math.sin(k * Math.PI * 2) * .64 * Math.min(1, ease * 2);
+        headPitch = -.07 * ease;
+        if (this.isGonyani) {
+          this.setFace(headYaw < -.25 ? 'gonyani-glance-left' : headYaw > .25 ? 'gonyani-glance-right' : 'gonyani-normal');
+        }
+      } else if (type === 'groom') {
+        // 前足をなめて、顔をこする。
+        armRP = -2.0 * ease;
+        armRZ = .18 - .42 * ease;
+        headPitch = .2 * ease + Math.sin(age * 11) * .06 * ease;
+        headRoll = -.13 * ease;
+        headYaw = -.16 * ease;
+        if (k > .15 && k < .85) this.setFace('gonyani-sleep');
+      } else if (type === 'flick') {
+        tailWag = Math.sin(age * 13) * .52 * ease;
+        tailPitch = -.1 * ease;
+        earLFlap = earRFlap = -Math.max(0, Math.sin(age * 19)) * .32 * ease;
+        this.setFace(k > .3 && k < .75 ? 'gonyani-glance-right' : 'gonyani-normal');
+      }
+    } else if (pose === 'peek') {
+      // 井戸のふちに前足をかけて、のぞきこむ。
+      const lean = this.activity.lean ?? 1;
+      bodyPitch = .42 * lean;
+      headPitch = .32 * lean;
+      armLP = armRP = -1.45 * lean;
+      armLZ = -.32; armRZ = .32;
+      footLP = footRP = .12 * lean;
+      earLFlap = earRFlap = .28 * lean;
+      tailWag = Math.sin(t * 1.4) * .3;
+    } else if (pose === 'push') {
+      // 木の幹を両手で押して、ゆさぶる。
+      const shove = this.activity.shove ?? 0;
+      bodyPitch = .2 + .16 * shove;
+      bodyY = -.012 * shove;
+      armLP = armRP = -1.55 + .15 * shove;
+      armLZ = -.24; armRZ = .24;
+      headPitch = -.04;
+      footLP = .28; footRP = -.22;
+      earLFlap = earRFlap = .1 + .2 * shove;
+      tailWag = Math.sin(t * 2) * .3;
+    } else if (pose === 'fish') {
+      // 桟橋に座って、右手でさおを持つ。魚がかかると腕が上がる。
+      const tug = this.activity.tug ?? 0;
+      bodyY = -.096;
+      bodyPitch = -.085 + .05 * tug;
+      headPitch = .1 - .08 * tug;
+      armRP = -1.22 - .5 * tug;
+      armRZ = .08;
+      armLP = -.95 - .3 * tug;
+      armLZ = .1;
+      footLP = footRP = -1.08;
+      footSpread = .053;
+      footForward = .19;
+      footLift = .016;
+      tailWag = Math.sin(t * (1.2 + tug * 3)) * (.3 + .2 * tug);
+    } else if (pose === 'swing') {
+      // ぶらんこの綱を両手で持ち、こぐたびに足を伸ばす。
+      const kick = this.activity.kick ?? 0;
+      bodyY = -.13;
+      bodyPitch = this.activity.tilt ?? 0;
+      armLP = armRP = -2.7;
+      armLZ = -.17; armRZ = .17;
+      footLP = footRP = -1.36 + .42 * kick;
+      footSpread = .03;
+      footLift = .02;
+      headPitch = -.04;
+      earLFlap = earRFlap = .12 - .25 * kick;
+      tailWag = Math.sin(t * 1.4) * .3;
+    } else if (pose === 'bonk') {
+      // りんごが頭に当たって、くらくらする。
+      const age = this.activity.t;
+      const dizzy = Math.max(0, 1 - age / 1.7);
+      headRoll = Math.sin(age * 9) * .17 * dizzy;
+      bodyRoll = Math.sin(age * 9 + 1) * .06 * dizzy;
+      bodyY = -.035 * Math.max(0, 1 - age * 4);
+      headPitch = .1;
+      armLP = armRP = -.3;
+      earLFlap = earRFlap = -.22;
+      this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    } else if (pose === 'swat') {
+      // ゴニャニが前足でちょいっと払う。
+      const up = Math.sin(Math.PI * clamp(this.activity.t / .5, 0, 1));
+      armRP = -2.5 * up;
+      armRZ = .18 + .3 * up;
+      bodyY = .03 * up;
+      bodyPitch = -.08 * up;
+      headPitch = -.26 * up;
+      earLFlap = earRFlap = .16 * up;
+      this.setFace('gonyani-stare');
+    } else if (pose === 'shake') {
+      // 水に落ちたあと、ぶるぶるっと体をふる。
+      const age = this.activity.t;
+      const amount = Math.max(0, 1 - age / 1.15);
+      const wobble = Math.sin(age * 32);
+      bodyRoll = wobble * .22 * amount;
+      headRoll = -wobble * .2 * amount;
+      earLFlap = .3 + wobble * .4 * amount;
+      earRFlap = .3 - wobble * .4 * amount;
+      tailWag = wobble * .6 * amount;
+      this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
+    }
+
+    // 見つめる先があれば、頭だけをそちらに向ける。
+    const looking = this.lookTarget && LOOK_POSES.has(pose) && !moving;
+    if (looking) {
+      const dx = this.lookTarget.x - this.pos.x;
+      const dz = this.lookTarget.z - this.pos.z;
+      const headY = this.pos.y + (qb > .5 ? .78 : 1.12) * this.root.scale.y;
+      const facing = this.yaw + this.spinOffset;
+      this.lookYaw = clamp(THREE.MathUtils.euclideanModulo(Math.atan2(dx, dz) - facing + Math.PI, 2 * Math.PI) - Math.PI, -1.0, 1.0);
+      this.lookPitch = clamp(-Math.atan2(this.lookTarget.y - headY, Math.max(.2, Math.hypot(dx, dz))), -.62, .5);
+    }
+    this.lookAmount += ((looking ? 1 : 0) - this.lookAmount) * Math.min(1, dt * 6);
+    if (this.lookAmount > .002) {
+      headYaw += this.lookYaw * this.lookAmount;
+      headPitch += this.lookPitch * this.lookAmount;
     }
 
     if (!bun && this.petFor > 0 && !moving && this.onGround) {
@@ -841,7 +1110,7 @@ export class StudioCharacter {
 
     // Update Root world transform
     this.root.position.copy(this.pos);
-    this.root.rotation.y = this.yaw;
+    this.root.rotation.y = this.yaw + this.spinOffset;
 
     // Update Soft Elliptical Ground Shadow Disc directly under Ganadi
     const hFactor = clamp(1.0 - this.pos.y * 0.14, 0.42, 1.0);
@@ -908,6 +1177,17 @@ export class StudioCharacter {
     this.headPivot.rotation.set(.12, .12, -.04);
     this.tailPivot.position.set(.06, .47 + breathe, -.66);
     this.tailPivot.rotation.x -= .16;
+  }
+
+  // 頭のてっぺんそのもの（ちょうちょがとまる、りんごが当たる位置）。吹き出しの位置より少し低い。
+  getHeadCrownWorldPos(target) {
+    if (this.renderPose === 'bun' || this.floorPose || this.mochiMesh?.visible) {
+      this.getHeadTopWorldPos(target);
+      target.y -= .2;
+      return target;
+    }
+    this.headPivot.updateWorldMatrix(true, false);
+    return this.headPivot.localToWorld(target.set(0, (HEAD_LOCAL_CY + HEAD_RY * .97) * S, .5 * S));
   }
 
   getHeadTopWorldPos(target) {

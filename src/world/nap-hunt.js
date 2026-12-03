@@ -1,11 +1,12 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=3';
-import { movePlayer, resolveGroundContact } from './physics.js?v=4';
+import { playSfx } from '../audio.js?v=4';
+import { movePlayer, resolveGroundContact } from './physics.js?v=5';
+import { keepOutOfPond } from './pond.js?v=1';
 import { createNapAlbum } from '../ui/nap-album.js?v=2';
 import { createWoodlandMap } from '../ui/woodland-map.js?v=1';
 
-export function createNapHunt({ world, graphics, canvas, appState, footprints, releaseHeldControls, plazaActors, createActor }) {
+export function createNapHunt({ world, graphics, canvas, appState, footprints, releaseHeldControls, plazaActors, createActor, hooks = {} }) {
   const { camera } = graphics, { places } = world.woodland;
   const ui = document.getElementById('napHunt'), heading = document.getElementById('napHeading');
   const message = document.getElementById('napMessage'), choices = document.getElementById('napChoices');
@@ -148,6 +149,7 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
   function search(dt) {
     const { moving, sprinting } = movePlayer(cat,appState,dt);
     resolveGroundContact(cat.pos,walkingObstacles,.46);
+    if (!appState.snow) keepOutOfPond(cat.pos, .46);
     cat.updateAnimation(dt,Math.hypot(cat.vel.x,cat.vel.z),sprinting,false);
     // The seeker leaves fresh paw prints, as on the plaza.
     footprints.step(cat, moving);
@@ -195,6 +197,7 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
   function found() {
     if (phase !== 'search') return;
     phase = 'join'; age = bell = 0;
+    hooks.found?.();
     releaseHeldControls(); pad.prepend(stick);
     ui.classList.remove('exploring'); mapButton.hidden = true;
     playSfx('spawn');
@@ -230,6 +233,7 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
 
   function start() {
     if (phase !== 'idle' || appState.mode !== 'world') return;
+    hooks.start?.();
     savedOrbit = { yawDeg:appState.yawDeg, pitchDeg:appState.pitchDeg, distance:appState.distance,
       autoRotate:appState.autoRotate, targetYawDeg:appState.targetYawDeg, targetPitchDeg:appState.targetPitchDeg };
     savedLens = [camera.fov,camera.near];
@@ -258,6 +262,7 @@ export function createNapHunt({ world, graphics, canvas, appState, footprints, r
     Object.assign(appState,savedOrbit); setLens(...savedLens);
     document.body.classList.remove('nap-playing'); ui.hidden = true;
     graphics.resize(); document.getElementById('btnPlazaMenu').focus({preventScroll:true});
+    hooks.stop?.();
   }
 
   function update(dt) {

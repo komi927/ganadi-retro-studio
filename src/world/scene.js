@@ -1,14 +1,18 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js?v=3';
+import { playSfx } from '../audio.js?v=4';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { buildWoodland } from './woodland.js?v=4';
+import { SWING, buildWoodland } from './woodland.js?v=5';
 import { buildPlaza } from './plaza.js?v=10';
-import { resolveGroundContact } from './physics.js?v=4';
+import { resolveGroundContact } from './physics.js?v=5';
 import { createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
 import { groundShadowHex, skyColors } from './atmosphere.js?v=1';
+import { createCritters } from './critters.js?v=1';
+import { createTreasures } from './treasures.js?v=1';
+import { ISLET, POND, keepOutOfPond, pondLevel } from './pond.js?v=1';
+import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
 const BALL_RADIUS = 0.34;
 const SNOWBALL_MAX = 0.95;
@@ -73,6 +77,10 @@ export function createWorld(worldScene, charScene, mats) {
   const worldPropsGroup = new THREE.Group();
   charScene.add(worldPropsGroup);
   const woodland = buildWoodland(worldPropsGroup);
+  // 生きもの・ひろいもの・遊びの演出。かくれんぼの見通し判定には入れない。
+  const ambientGroup = new THREE.Group();
+  ambientGroup.name = 'Ambient';
+  charScene.add(ambientGroup);
 
   // Meadow and paths share a texture with the walking map.
   const meadowTexture = (canvas) => {
@@ -162,26 +170,38 @@ export function createWorld(worldScene, charScene, mats) {
   const flCenterGeo = ensureFlatNormalAttribute(new THREE.OctahedronGeometry(0.07, 0), true);
   const petalMats = [mats.flPink, mats.flSky, mats.flYellow];
   const blooms = [[-12.9, 8.2], [-12.56, 8.26], [-12.72, 8.54], [14.05, 7.25], [14.4, 7.38]];
-  const flowers = [];
+  // ちょうちょの集まる花畑。並びは毎回同じになるよう、決まった乱数で散らす。
+  const flowerPatches = [
+    { x: -12.7, z: 8.35 }, { x: 14.2, z: 7.3 }, { x: 7.4, z: 5.2 }, { x: -8.6, z: -1.2 },
+    { x: -14.4, z: 15.6 }, { x: 4.2, z: -12.4 }, { x: -4.6, z: 9.6 },
+  ];
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (const patch of flowerPatches.slice(2)) {
+    for (let i = 0; i < 6; i++) {
+      const a = random() * Math.PI * 2, r = .25 + random() * .95;
+      blooms.push([patch.x + Math.cos(a) * r, patch.z + Math.sin(a) * r]);
+    }
+  }
+  // 花はまとめて一つの形に焼きこむ（花畑を増やしても描画の回数が増えない）。
+  const tone = (material) => {
+    const { uColorLight: light, uColorMid: mid } = material.uniforms;
+    return new THREE.Color().setRGB((light.value.x + mid.value.x) / 2, (light.value.y + mid.value.y) / 2, (light.value.z + mid.value.z) / 2);
+  };
+  const flowerParts = [];
   for (const [i, [fx, fz]] of blooms.entries()) {
-    const fg = new THREE.Group();
-    flowers.push(fg);
-    const st = new THREE.Mesh(flStemGeo, mats.stemGreen);
-    st.position.y = 0.13;
-    fg.add(st);
-    const pm = petalMats[i % petalMats.length];
+    const petal = tone(petalMats[i % petalMats.length]);
+    flowerParts.push({ geometry: flStemGeo, color: tone(mats.stemGreen), matrix: partMatrix(fx, .13, fz) });
     for (let k = 0; k < 4; k++) {
       const ang = (k * Math.PI) / 2;
-      const pt = new THREE.Mesh(flPetalGeo, pm);
-      pt.position.set(Math.cos(ang) * 0.10, 0.27, Math.sin(ang) * 0.10);
-      fg.add(pt);
+      flowerParts.push({ geometry: flPetalGeo, color: petal, matrix: partMatrix(fx + Math.cos(ang) * .1, .27, fz + Math.sin(ang) * .1) });
     }
-    const ct = new THREE.Mesh(flCenterGeo, mats.flYellow);
-    ct.position.y = 0.29;
-    fg.add(ct);
-    fg.position.set(fx, 0, fz);
-    worldMeadowGroup.add(fg);
+    flowerParts.push({ geometry: flCenterGeo, color: tone(mats.flYellow), matrix: partMatrix(fx, .29, fz) });
   }
+  const flowerMesh = new THREE.Mesh(bakeParts(flowerParts), bakedMaterial);
+  flowerMesh.name = 'Flowers';
+  worldMeadowGroup.add(flowerMesh);
+  const flowers = [flowerMesh];
 
   // ---- STUDIO PEDESTAL (Shown only in Turntable Mode, in worldScene) ----
   const studioPedestalGroup = new THREE.Group();
@@ -345,11 +365,52 @@ export function createWorld(worldScene, charScene, mats) {
   const snowfall = createSnowfall(worldPropsGroup);
   const weather = { isWorld: true, evening: false, snow: false };
 
+  const freeCheck = new THREE.Vector3();
+  function isFree(x, z) {
+    if (Math.abs(x) > WORLD_HALF - 1.2 || Math.abs(z) > WORLD_HALF - 1.2 || pondLevel(x, z) < 1.2) return false;
+    freeCheck.set(x, 0, z);
+    resolveGroundContact(freeCheck, obstacles, .45);
+    return Math.hypot(freeCheck.x - x, freeCheck.z - z) < .01;
+  }
+  const critters = createCritters({
+    parent: ambientGroup,
+    flowerPatches,
+    birdSpots: [
+      { x: -9.5, z: 4.5 }, { x: 6.5, z: -9.5 }, { x: 11.5, z: 8.5 }, { x: -6.5, z: -12.5 },
+      { x: -3.5, z: 14.5 }, { x: 20.5, z: .5 }, { x: -20, z: -4 }, { x: 5, z: 16 },
+    ],
+    fireflyZones: [
+      { x: POND.x, z: POND.z, r: 5.2 }, { x: -15, z: 12.4, r: 3 }, { x: -14.4, z: 15.6, r: 2.4 },
+      { x: -23, z: 4, r: 3 }, { x: -12.7, z: 8.35, r: 2 }, { x: SWING.x - 1, z: SWING.z + 1, r: 2.4 },
+    ],
+    isFree,
+    onEvent: (...args) => world.onCritterEvent?.(...args),
+    onDrop: (kind, position) => treasures.drop(kind, position),
+  });
+  const treasures = createTreasures({
+    parent: ambientGroup,
+    isFree,
+    anchors: [
+      { kind: 'acorn', x: -6.9, z: -5.65, r: 2.3 }, { kind: 'acorn', x: 7.1, z: 12.4, r: 2.3 },
+      { kind: 'acorn', x: SWING.x + .6, z: SWING.z + 1.2, r: 2.2 },
+      { kind: 'pinecone', x: -23.2, z: -18, r: 3 }, { kind: 'pinecone', x: -23, z: 4, r: 2.6 },
+      { kind: 'clover', x: -8.6, z: 2.5, r: 3.5, weight: .7 }, { kind: 'clover', x: 4.5, z: 8.5, r: 3.5, weight: .7 },
+      { kind: 'clover', x: -3, z: -13, r: 3.5, weight: .7 },
+      { kind: 'stone', x: 0, z: -19, r: 3.6 }, { kind: 'stone', x: POND.x + 3.4, z: POND.z - 3.7, r: 1.4 },
+      { kind: 'berry', x: 16, z: -10, r: 3.4 },
+      { kind: 'wheat', x: 0, z: 19, r: 3.8 },
+      { kind: 'apple', x: 17, z: 9, r: 3.2, weight: .6 },
+    ],
+  });
+  // 飛び石を渡った先の小島には、いつも四つ葉が一つある。
+  const isletClover = treasures.fixedSpot('clover', ISLET.x + .12, ISLET.z + .1, 70);
+
   function setMode(mode) {
     const isWorld = mode === 'world';
     weather.isWorld = isWorld;
     worldMeadowGroup.visible = isWorld;
     worldPropsGroup.visible = isWorld;
+    ambientGroup.visible = isWorld;
     treeOccluders.visible = isWorld;
     studioPedestalGroup.visible = !isWorld;
     applyAtmosphere();
@@ -394,6 +455,7 @@ export function createWorld(worldScene, charScene, mats) {
     for (const shadow of [ballShadow, cushShadow, riceShadow]) shadow.material.color.setHex(shadowHex);
     snowmen.setShadowColor(shadowHex);
     snowfall.setVisible(isWorld && snow);
+    critters.setWeather({ evening: sunset, snow });
   }
 
   function setBallRadius(radius) {
@@ -487,6 +549,20 @@ export function createWorld(worldScene, charScene, mats) {
     if (ballState.pos.z < -bLim) { ballState.pos.z = -bLim; ballState.vel.z = Math.abs(ballState.vel.z) * 0.78; }
     if (ballState.pos.z >  bLim) { ballState.pos.z =  bLim; ballState.vel.z = -Math.abs(ballState.vel.z) * 0.78; }
     bounceBallOffObstacles();
+    // ボールは池に入らず、岸ではね返る。凍っているときはそのまま転がる。
+    if (!weather.snow) {
+      const bx = ballState.pos.x, bz = ballState.pos.z;
+      if (keepOutOfPond(ballState.pos, ballState.radius)) {
+        const nx = (ballState.pos.x - POND.x) / POND.rx ** 2, nz = (ballState.pos.z - POND.z) / POND.rz ** 2;
+        const len = Math.hypot(nx, nz) || 1;
+        const into = (ballState.vel.x * nx + ballState.vel.z * nz) / len;
+        if (into < 0) {
+          ballState.vel.x -= 1.6 * into * nx / len;
+          ballState.vel.z -= 1.6 * into * nz / len;
+        }
+        if (Math.hypot(ballState.pos.x - bx, ballState.pos.z - bz) > .05) playSfx('splash', { volume: .4 });
+      }
+    }
 
     ballGroup.position.copy(ballState.pos);
     const spin = 2.2 * BALL_RADIUS / ballState.radius;
@@ -524,8 +600,18 @@ export function createWorld(worldScene, charScene, mats) {
     }
   }
 
-  return {
-    worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles,
+  const world = {
+    worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles, ambientGroup, critters, treasures,
+    // actors: 広場にいる主人公と相方。拾ったものの一覧を返す。
+    updateLife(dt, timeSec, actors, player) {
+      critters.update(dt, timeSec, actors, player.pos);
+      isletClover(dt);
+      return treasures.update(dt, player);
+    },
+    setLifeVisible(visible) {
+      critters.setVisible(visible);
+      treasures.setVisible(visible);
+    },
     ballState, cushionState, riceState, spawnRiceSparkles, setMode, setWeather, updateProps, updateAmbient,
     snowballReady, buildSnowman, resetBall() {
       setBallRadius(BALL_RADIUS);
@@ -534,4 +620,5 @@ export function createWorld(worldScene, charScene, mats) {
     },
     get snowmanCount() { return snowmen.count; },
   };
+  return world;
 }
