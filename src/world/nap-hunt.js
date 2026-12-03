@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=6';
+import { playSfx } from '../audio.js?v=7';
 import { movePlayer, resolveGroundContact } from './physics.js?v=6';
 import { keepOutOfPond } from './pond.js?v=1';
 import { createNapAlbum } from '../ui/nap-album.js?v=2';

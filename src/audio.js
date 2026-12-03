@@ -1,6 +1,6 @@
-import { createAudioEngine, LOOPS } from './audio/sampler.js?v=1';
-import { createSfxPlayer } from './audio/sfx.js?v=1';
-import { createBgmPlayer } from './audio/bgm.js?v=1';
+import { createAudioEngine, LOOPS } from './audio/sampler.js?v=2';
+import { createSfxPlayer } from './audio/sfx.js?v=2';
+import { createBgmPlayer } from './audio/bgm.js?v=2';
 
 const engine = createAudioEngine();
 const sfx = createSfxPlayer(engine);
@@ -10,7 +10,7 @@ let soundEnabled = true;
 let bgmEnabled = true;
 let unlocked = false;
 
-// 雨・たき火のやわらかい環境音ループ（Lumina SFXのミニチュア化音源＋フォールバック）。
+// 雨・たき火のやわらかい環境音ループ（BGMを邪魔しない控えめな音量）。
 function createAmbientLoop(key, targetGain) {
   let node = null;
   let wanted = 0;
@@ -24,12 +24,12 @@ function createAmbientLoop(key, targetGain) {
       if (node) {
         const now = ctx.currentTime;
         node.gain.gain.cancelScheduledValues(now);
-        node.gain.gain.setTargetAtTime(targetGain * level, now, 0.35);
+        node.gain.gain.setTargetAtTime(targetGain * level, now, 0.4);
         return;
       }
       if (starting) return;
       starting = true;
-      engine.loadFile(LOOPS[key], { loop: true }).then((buf) => {
+      engine.loadFile(LOOPS[key], { loop: true, xfadeSec: 0.35 }).then((buf) => {
         starting = false;
         const activeLevel = soundEnabled ? wanted : 0;
         if (!buf || activeLevel <= 0.005 || node || !engine.ctx || !engine.buses) return;
@@ -39,7 +39,7 @@ function createAmbientLoop(key, targetGain) {
         src.loop = true;
         const gain = c.createGain();
         gain.gain.setValueAtTime(0.0001, c.currentTime);
-        gain.gain.linearRampToValueAtTime(targetGain * activeLevel, c.currentTime + 1.2);
+        gain.gain.linearRampToValueAtTime(targetGain * activeLevel, c.currentTime + 1.4);
         src.connect(gain);
         gain.connect(engine.buses.ambienceBus);
         src.start();
@@ -54,8 +54,8 @@ function createAmbientLoop(key, targetGain) {
           const now = c.currentTime;
           active.gain.gain.cancelScheduledValues(now);
           active.gain.gain.setValueAtTime(Math.max(0.0001, active.gain.gain.value), now);
-          active.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
-          active.src.stop(now + 0.8);
+          active.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+          active.src.stop(now + 0.85);
         }
       } catch { /* ignore */ }
     }
@@ -72,8 +72,8 @@ function createAmbientLoop(key, targetGain) {
   };
 }
 
-const rainAmbience = createAmbientLoop('rain', 0.24);
-const campfireAmbience = createAmbientLoop('campfire', 0.22);
+const rainAmbience = createAmbientLoop('rain', 0.38);
+const campfireAmbience = createAmbientLoop('campfire', 0.24);
 
 function unlockAudio() {
   if (!soundEnabled && !bgmEnabled) return;
@@ -81,19 +81,13 @@ function unlockAudio() {
   if (!ctx) return;
   if (!unlocked) {
     unlocked = true;
-    engine.preload([
-      'inst/marimba-72.mp3',
-      'inst/marimba-79.mp3',
+    engine.preloadSfx([
+      'sfx/step-grass.mp3',
+      'sfx/puddle.mp3',
       'inst/kalimba-73.mp3',
-      'inst/piano-41.mp3',
-      'inst/piano-53.mp3',
-      'inst/piano-61.mp3',
-      'inst/piano-69.mp3',
-      'inst/pluck-57.mp3',
-      'inst/pluck-64.mp3',
+      'inst/marimba-72.mp3',
       'inst/cajon.mp3',
       'inst/wood1.mp3',
-      'inst/shaker.mp3',
     ]);
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -160,7 +154,7 @@ export function toggleBgm() {
 export function setBgmEnabled(enabled) {
   bgmEnabled = Boolean(enabled);
   bgm.setEnabled(bgmEnabled);
-  if (bgmEnabled && unlocked) bgm.start();
+  if (bgmEnabled && unlocked) bgm.onUserGesture();
   return bgmEnabled;
 }
 

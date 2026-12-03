@@ -1,19 +1,18 @@
-// どうぶつの森 / A Short Hike 風の、木・マリンバ・カリンバとミニチュア環境音を組み合わせた効果音。
-// 音階はすべてBGMと同じヘ長調（F Major）に揃え、世界全体がひとつの音でなじむようにしている。
+// どうぶつの森 / A Short Hike 風の、落ち着いた音量設計の効果音。
+// 水・自然音はクリアに保ちつつ、足音や連続操作音は耳が疲れない控えめなバランスに整えている。
 
 const jitter = (amt) => (Math.random() * 2 - 1) * amt;
 const semiFromPitch = (pitch) => (pitch && pitch !== 1 ? 12 * Math.log2(pitch) : 0);
 
-// 水滴や弾みなどの丸いピッチ変化を作る、やわらかい補助トーン。
 function playBubbleTone(engine, when, {
   fromHz,
   toHz,
   midHz = null,
   dur = 0.14,
-  gain = 0.12,
+  gain = 0.10,
   type = 'sine',
-  filterHz = 1800,
-  reverb = 0.16,
+  filterHz = 1600,
+  reverb = 0.12,
 } = {}) {
   const ctx = engine.ctx;
   if (!ctx) return;
@@ -40,15 +39,14 @@ function playBubbleTone(engine, when, {
   osc.stop(when + dur + 0.04);
 }
 
-// 柔らかいピンクノイズの補助（雨で火が消える「しゅわ…」やフォールバック用）。
 function playSoftNoise(engine, when, {
   dur = 0.35,
   filter = 'bandpass',
   fromHz = 1200,
   toHz = 600,
   q = 0.9,
-  gain = 0.12,
-  reverb = 0.16,
+  gain = 0.10,
+  reverb = 0.14,
 } = {}) {
   const ctx = engine.ctx;
   const buf = engine.getNoiseBuffer();
@@ -72,337 +70,311 @@ function playSoftNoise(engine, when, {
 }
 
 export function createSfxPlayer(engine) {
+  let lastStepAt = -1;
+
   function play(type, { delay = 0, volume = 1, pitch = 1 } = {}) {
     const ctx = engine.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime + Math.max(0, delay);
-    const v = Math.max(0, Math.min(1.5, volume));
+    const v = Math.max(0, Math.min(1.4, volume));
     if (v <= 0.001) return;
     const p = Math.max(0.45, Math.min(2.2, pitch));
     const semi = semiFromPitch(p);
-    const pan = jitter(0.09);
+    const pan = jitter(0.08);
 
     switch (type) {
       case 'pickup': {
-        // ひろいもの：あたたかいカリンバ＋マリンバの軽やかな上昇5度（F5→C6）。
-        const det = jitter(12);
-        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.34 * v, detuneCents: det, pan, reverb: 0.22 });
-        engine.playNote('marimba', 84 + semi, { when: now + 0.068, gain: 0.38 * v, detuneCents: det, pan: -pan, reverb: 0.24 });
-        engine.playSample('wood1', { when: now, gain: 0.08 * v, rate: 1.35 * p, filterHz: 4200, reverb: 0.08 });
+        const det = jitter(10);
+        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.26 * v, detuneCents: det, pan, reverb: 0.18 });
+        engine.playNote('marimba', 84 + semi, { when: now + 0.068, gain: 0.30 * v, detuneCents: det, pan: -pan, reverb: 0.20 });
         break;
       }
 
       case 'stamp': {
-        // あそび帳の新記録：木のスタンプ音＋Fmaj9のやさしいマリンバ＆鉄琴。
-        engine.duckBgm(0.58, 0.45, 0.65);
-        engine.playSample('cajon', { when: now, gain: 0.26 * v, rate: 1.35, filterHz: 1800, reverb: 0.14 });
+        engine.duckBgm(0.72, 0.45, 0.70);
+        engine.playSample('cajon', { when: now, gain: 0.20 * v, rate: 1.35, filterHz: 1600, reverb: 0.10 });
         const notes = [77, 81, 84, 91];
         notes.forEach((m, i) => {
           const at = now + 0.04 + i * 0.075;
-          engine.playNote('marimba', m + semi, { when: at, gain: (0.28 + i * 0.03) * v, pan: (i - 1.5) * 0.1, reverb: 0.28 });
+          engine.playNote('marimba', m + semi, { when: at, gain: (0.24 + i * 0.025) * v, pan: (i - 1.5) * 0.09, reverb: 0.22 });
           if (i >= 2) {
-            engine.playNote('glock', m + semi, { when: at + 0.01, gain: 0.16 * v, pan: (i - 1.5) * 0.14, reverb: 0.34 });
+            engine.playNote('glock', m + semi, { when: at + 0.01, gain: 0.12 * v, pan: (i - 1.5) * 0.12, reverb: 0.28 });
           }
         });
         break;
       }
 
       case 'catch': {
-        // つり成功：小さな水しぶき＋うれしい木琴＆グロッケンのファンファーレ。
-        engine.duckBgm(0.62, 0.38, 0.55);
-        engine.playSample('puddle', { when: now, gain: 0.22 * v, rate: 1.15 * p, reverb: 0.18 });
+        engine.duckBgm(0.74, 0.38, 0.60);
+        engine.playSample('puddle', { when: now, gain: 0.24 * v, rate: 1.15 * p, reverb: 0.16 });
         const arp = [72, 77, 81, 84];
         arp.forEach((m, i) => {
           const at = now + 0.05 + i * 0.072;
-          engine.playNote('marimba', m + semi, { when: at, gain: 0.34 * v, pan: (i - 1.5) * 0.1, reverb: 0.26 });
-          if (i === 3) engine.playNote('glock', m + 12 + semi, { when: at + 0.012, gain: 0.17 * v, reverb: 0.34 });
+          engine.playNote('marimba', m + semi, { when: at, gain: 0.28 * v, pan: (i - 1.5) * 0.09, reverb: 0.22 });
+          if (i === 3) engine.playNote('glock', m + 12 + semi, { when: at + 0.012, gain: 0.13 * v, reverb: 0.28 });
         });
         break;
       }
 
       case 'miss': {
-        // つり逃し・こげたおいも：くすっと笑える木魚ふうコツン＋下がるマリンバ。
-        engine.playSample('wood2', { when: now, gain: 0.22 * v, rate: 0.88 * p, filterHz: 3200 });
-        engine.playNote('marimba', 69 + semi, { when: now + 0.02, gain: 0.30 * v, dur: 0.2, reverb: 0.18 });
-        engine.playNote('marimba', 65 + semi, { when: now + 0.14, gain: 0.26 * v, dur: 0.32, reverb: 0.22 });
+        engine.playSample('wood2', { when: now, gain: 0.16 * v, rate: 0.88 * p, filterHz: 2800 });
+        engine.playNote('marimba', 69 + semi, { when: now + 0.02, gain: 0.24 * v, dur: 0.19, reverb: 0.14 });
+        engine.playNote('marimba', 65 + semi, { when: now + 0.14, gain: 0.21 * v, dur: 0.30, reverb: 0.18 });
         break;
       }
 
       case 'snowman': {
-        // 雪だるま完成：スレイベルのきらめき＋オルゴールみたいな鉄琴＆ハープ。
-        engine.duckBgm(0.65, 0.4, 0.6);
-        engine.playSample('sleigh', { when: now, gain: 0.20 * v, rate: 1.05 + jitter(0.04), reverb: 0.34 });
-        engine.playNote('harp', 72 + semi, { when: now + 0.02, gain: 0.28 * v, pan: -0.14, reverb: 0.32 });
-        engine.playNote('glock', 84 + semi, { when: now + 0.04, gain: 0.20 * v, pan: 0.1, reverb: 0.36 });
-        engine.playNote('glock', 89 + semi, { when: now + 0.16, gain: 0.24 * v, pan: 0.18, reverb: 0.40 });
+        engine.duckBgm(0.76, 0.40, 0.65);
+        engine.playSample('sleigh', { when: now, gain: 0.15 * v, rate: 1.05 + jitter(0.04), reverb: 0.28 });
+        engine.playNote('harp', 72 + semi, { when: now + 0.02, gain: 0.24 * v, pan: -0.12, reverb: 0.26 });
+        engine.playNote('glock', 84 + semi, { when: now + 0.04, gain: 0.16 * v, pan: 0.08, reverb: 0.30 });
+        engine.playNote('glock', 89 + semi, { when: now + 0.16, gain: 0.19 * v, pan: 0.16, reverb: 0.34 });
         break;
       }
 
       case 'chime': {
-        // にじ出現：フォークハープと鉄琴のFリディアン上昇アルペジオ。
-        engine.duckBgm(0.62, 0.7, 0.8);
+        engine.duckBgm(0.72, 0.65, 0.85);
         const notes = [65, 69, 72, 76, 79, 81, 84];
         notes.forEach((m, i) => {
           const at = now + i * 0.085;
-          engine.playNote('harp', m + semi, { when: at, gain: 0.26 * v, pan: (i - 3) * 0.08, reverb: 0.38 });
+          engine.playNote('harp', m + semi, { when: at, gain: 0.22 * v, pan: (i - 3) * 0.07, reverb: 0.32 });
           if (i >= 3) {
-            engine.playNote('glock', m + 12 + semi, { when: at + 0.015, gain: 0.13 * v, pan: (i - 3) * 0.1, reverb: 0.44 });
+            engine.playNote('glock', m + 12 + semi, { when: at + 0.015, gain: 0.10 * v, pan: (i - 3) * 0.09, reverb: 0.36 });
           }
         });
         break;
       }
 
       case 'bell': {
-        // かくれんぼの鈴：実録音チリンと透き通る小さな鈴。
         const ok = engine.playSample('handbell', {
           when: now,
-          gain: 0.34 * v,
+          gain: 0.26 * v,
           rate: (1.04 + jitter(0.03)) * p,
-          reverb: 0.36,
+          reverb: 0.28,
           pan,
         });
         if (!ok) {
-          engine.playNote('glock', 84 + semi, { when: now, gain: 0.26 * v, reverb: 0.36 });
-          engine.playNote('glock', 91 + semi, { when: now + 0.09, gain: 0.22 * v, reverb: 0.38 });
+          engine.playNote('glock', 84 + semi, { when: now, gain: 0.20 * v, reverb: 0.28 });
+          engine.playNote('glock', 91 + semi, { when: now + 0.09, gain: 0.17 * v, reverb: 0.30 });
         }
         break;
       }
 
       case 'jump': {
-        // ジャンプ：軽やかなカホンのぽんっ＋まるい上昇ピョコン（矩形波は使わない）。
         const r = (1 + jitter(0.05)) * p;
-        engine.playSample('cajon', { when: now, gain: 0.24 * v, rate: 1.45 * r, rateEnd: 2.0 * r, rampSec: 0.09, filterHz: 2400, reverb: 0.1 });
-        playBubbleTone(engine, now, { fromHz: 260 * r, toHz: 520 * r, dur: 0.105, gain: 0.10 * v, type: 'triangle', filterHz: 1500, reverb: 0.1 });
+        engine.playSample('cajon', { when: now, gain: 0.18 * v, rate: 1.45 * r, rateEnd: 1.95 * r, rampSec: 0.085, filterHz: 1900, reverb: 0.08 });
+        playBubbleTone(engine, now, { fromHz: 250 * r, toHz: 480 * r, dur: 0.095, gain: 0.068 * v, type: 'triangle', filterHz: 1300, reverb: 0.08 });
         break;
       }
 
       case 'boing': {
-        // 弾む音：おどけた木製＋丸いバネのはね上がり。
         const r = (1 + jitter(0.04)) * p;
-        engine.playSample('cajon', { when: now, gain: 0.30 * v, rate: 1.1 * r, rateEnd: 1.85 * r, rampSec: 0.14, filterHz: 2800 });
-        engine.playNote('marimba', 65 + semi, { when: now + 0.01, gain: 0.26 * v, dur: 0.16, reverb: 0.16 });
-        engine.playNote('marimba', 77 + semi, { when: now + 0.06, gain: 0.24 * v, dur: 0.2, reverb: 0.18 });
-        playBubbleTone(engine, now, { fromHz: 195 * r, midHz: 560 * r, toHz: 460 * r, dur: 0.18, gain: 0.11 * v, type: 'sine', filterHz: 1600 });
+        engine.playSample('cajon', { when: now, gain: 0.24 * v, rate: 1.1 * r, rateEnd: 1.8 * r, rampSec: 0.14, filterHz: 2200 });
+        engine.playNote('marimba', 65 + semi, { when: now + 0.01, gain: 0.22 * v, dur: 0.16, reverb: 0.14 });
+        engine.playNote('marimba', 77 + semi, { when: now + 0.06, gain: 0.20 * v, dur: 0.20, reverb: 0.16 });
+        playBubbleTone(engine, now, { fromHz: 195 * r, midHz: 520 * r, toHz: 430 * r, dur: 0.17, gain: 0.085 * v, type: 'sine', filterHz: 1400 });
         break;
       }
 
       case 'kick': {
-        // ボールをける：やわらかい空洞のカホン＋木のコツン。
         const r = (1 + jitter(0.07)) * p;
-        const ok = engine.playSample('cajon', { when: now, gain: 0.34 * v, rate: 1.15 * r, filterHz: 1900, reverb: 0.1 });
-        engine.playSample('wood1', { when: now, gain: 0.12 * v, rate: 0.85 * r, filterHz: 2200, reverb: 0.08 });
-        if (!ok) playBubbleTone(engine, now, { fromHz: 180 * r, toHz: 75 * r, dur: 0.09, gain: 0.16 * v });
+        const ok = engine.playSample('cajon', { when: now, gain: 0.26 * v, rate: 1.15 * r, filterHz: 1650, reverb: 0.08 });
+        engine.playSample('wood1', { when: now, gain: 0.08 * v, rate: 0.85 * r, filterHz: 1900, reverb: 0.06 });
+        if (!ok) playBubbleTone(engine, now, { fromHz: 175 * r, toHz: 75 * r, dur: 0.085, gain: 0.13 * v });
         break;
       }
 
       case 'bonk': {
-        // りんごが頭に当たる：コミカルなウッドブロックの「ぽこん！」＋小さな落下音。
         const r = (1 + jitter(0.06)) * p;
-        engine.playSample('wood1', { when: now, gain: 0.34 * v, rate: 0.96 * r, filterHz: 3400, reverb: 0.14 });
-        engine.playSample('wood2', { when: now + 0.032, gain: 0.24 * v, rate: 0.78 * r, filterHz: 2600, reverb: 0.14 });
-        engine.playSample('appleDrop', { when: now, gain: 0.16 * v, rate: 1.15 * r, reverb: 0.1 });
+        engine.playSample('wood1', { when: now, gain: 0.26 * v, rate: 0.96 * r, filterHz: 2800, reverb: 0.12 });
+        engine.playSample('wood2', { when: now + 0.032, gain: 0.18 * v, rate: 0.78 * r, filterHz: 2200, reverb: 0.12 });
+        engine.playSample('appleDrop', { when: now, gain: 0.14 * v, rate: 1.15 * r, reverb: 0.08 });
         break;
       }
 
       case 'eat': {
-        // もぐもぐ：ちいさなサクッと音＋ごきげんなカリンバの3音。
-        const det = jitter(15);
-        engine.playSample('stepSnow', { when: now, gain: 0.16 * v, rate: 1.35 * p, dur: 0.12, filterHz: 3800 });
-        engine.playNote('kalimba', 72 + semi, { when: now + 0.01, gain: 0.24 * v, dur: 0.14, detuneCents: det, reverb: 0.16 });
-        engine.playNote('kalimba', 74 + semi, { when: now + 0.07, gain: 0.25 * v, dur: 0.14, detuneCents: det, reverb: 0.16 });
-        engine.playNote('kalimba', 77 + semi, { when: now + 0.13, gain: 0.28 * v, dur: 0.22, detuneCents: det, reverb: 0.2 });
+        const det = jitter(12);
+        engine.playSample('dig', { when: now, gain: 0.09 * v, rate: 1.45 * p, dur: 0.10, filterHz: 2800 });
+        engine.playNote('kalimba', 72 + semi, { when: now + 0.01, gain: 0.19 * v, dur: 0.14, detuneCents: det, reverb: 0.12 });
+        engine.playNote('kalimba', 74 + semi, { when: now + 0.07, gain: 0.20 * v, dur: 0.14, detuneCents: det, reverb: 0.12 });
+        engine.playNote('kalimba', 77 + semi, { when: now + 0.13, gain: 0.22 * v, dur: 0.20, detuneCents: det, reverb: 0.16 });
         break;
       }
 
       case 'spawn': {
-        // 仲間がふえる：ぽんぽんとハープ＋マリンバの明るい和音。
-        engine.playSample('cork', { when: now, gain: 0.24 * v, rate: 1.12 * p, filterHz: 4600, reverb: 0.16 });
+        engine.playSample('cork', { when: now, gain: 0.18 * v, rate: 1.12 * p, filterHz: 4000, reverb: 0.14 });
         [69, 72, 77].forEach((m, i) => {
-          engine.playNote('marimba', m + semi, { when: now + 0.02 + i * 0.055, gain: 0.26 * v, pan: (i - 1) * 0.12, reverb: 0.24 });
+          engine.playNote('marimba', m + semi, { when: now + 0.02 + i * 0.055, gain: 0.21 * v, pan: (i - 1) * 0.10, reverb: 0.18 });
         });
         break;
       }
 
       case 'emote': {
-        // 表情・なでる・井戸のこだま：やさしいカリンバ＋ほわっとした木音（pitch/volume反映）。
-        const det = jitter(18);
-        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.28 * v, dur: 0.22, detuneCents: det, pan, reverb: 0.22 });
-        engine.playSample('wood1', { when: now, gain: 0.07 * v, rate: 1.25 * p, filterHz: 3200, reverb: 0.1 });
+        const det = jitter(14);
+        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.21 * v, dur: 0.20, detuneCents: det, pan, reverb: 0.18 });
+        engine.playSample('wood1', { when: now, gain: 0.045 * v, rate: 1.25 * p, filterHz: 2600, reverb: 0.08 });
         break;
       }
 
       case 'croak': {
-        // かえるの「ケロッ ケロ」：かわいい木製ギロ風の二重鳴き（矩形波なし）。
         const r = (1 + jitter(0.06)) * p;
         for (let i = 0; i < 2; i++) {
           const at = now + i * 0.125;
-          engine.playSample('wood2', { when: at, gain: (0.20 - i * 0.03) * v, rate: (0.64 + i * 0.06) * r, filterHz: 1800, reverb: 0.18 });
+          engine.playSample('wood2', { when: at, gain: (0.15 - i * 0.025) * v, rate: (0.64 + i * 0.06) * r, filterHz: 1500, reverb: 0.16 });
           playBubbleTone(engine, at, {
-            fromHz: (250 + i * 25) * r,
-            midHz: (340 + i * 30) * r,
-            toHz: (185 + i * 15) * r,
+            fromHz: (245 + i * 22) * r,
+            midHz: (330 + i * 26) * r,
+            toHz: (180 + i * 14) * r,
             dur: 0.085,
-            gain: (0.095 - i * 0.015) * v,
+            gain: (0.078 - i * 0.012) * v,
             type: 'triangle',
-            filterHz: 950,
-            reverb: 0.2,
+            filterHz: 850,
+            reverb: 0.16,
           });
         }
         break;
       }
 
       case 'chirp': {
-        // すずめ：実録音ミニチュア化したすずめの鳴き声。
         const ok = engine.playSample('sparrow', {
           when: now,
-          gain: 0.28 * v,
+          gain: 0.22 * v,
           rate: (0.96 + jitter(0.08)) * p,
-          pan: jitter(0.25),
-          reverb: 0.26,
+          pan: jitter(0.24),
+          reverb: 0.22,
         });
         if (!ok) {
-          playBubbleTone(engine, now, { fromHz: 2200 * p, toHz: 3100 * p, dur: 0.05, gain: 0.04 * v, filterHz: 4200 });
-          playBubbleTone(engine, now + 0.09, { fromHz: 2400 * p, toHz: 3300 * p, dur: 0.055, gain: 0.035 * v, filterHz: 4200 });
+          playBubbleTone(engine, now, { fromHz: 2200 * p, toHz: 3000 * p, dur: 0.05, gain: 0.03 * v, filterHz: 3800 });
+          playBubbleTone(engine, now + 0.09, { fromHz: 2400 * p, toHz: 3200 * p, dur: 0.055, gain: 0.028 * v, filterHz: 3800 });
         }
         break;
       }
 
       case 'plop': {
-        // 浮きが沈む「ぽちゃん」：どうぶつの森ふうの丸い水滴バブル。
         const r = (1 + jitter(0.06)) * p;
-        engine.playSample('cork', { when: now, gain: 0.18 * v, rate: 0.92 * r, filterHz: 2400, dur: 0.15, reverb: 0.22 });
-        playBubbleTone(engine, now, { fromHz: 480 * r, midHz: 230 * r, toHz: 660 * r, dur: 0.125, gain: 0.14 * v, type: 'sine', filterHz: 1800, reverb: 0.24 });
+        engine.playSample('cork', { when: now, gain: 0.18 * v, rate: 0.92 * r, filterHz: 2400, dur: 0.15, reverb: 0.20 });
+        playBubbleTone(engine, now, { fromHz: 480 * r, midHz: 230 * r, toHz: 650 * r, dur: 0.125, gain: 0.12 * v, type: 'sine', filterHz: 1700, reverb: 0.20 });
         break;
       }
 
       case 'puddle': {
-        // 水たまり「ぴちゃっ」：ミニチュア化した水たまりフォーリー＋ちいさな水滴。
         const r = (1 + jitter(0.08)) * p;
-        const ok = engine.playSample('puddle', { when: now, gain: 0.34 * v, rate: r, pan, reverb: 0.18 });
-        playBubbleTone(engine, now, { fromHz: 620 * r, toHz: 340 * r, dur: 0.075, gain: 0.055 * v, reverb: 0.16 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.22, filter: 'lowpass', fromHz: 2200, toHz: 480, gain: 0.12 * v });
+        const ok = engine.playSample('puddle', { when: now, gain: 0.34 * v, rate: r, pan, reverb: 0.16 });
+        playBubbleTone(engine, now, { fromHz: 600 * r, toHz: 330 * r, dur: 0.075, gain: 0.048 * v, reverb: 0.14 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.22, filter: 'lowpass', fromHz: 2100, toHz: 460, gain: 0.10 * v });
         break;
       }
 
       case 'splash': {
-        // 池にぽちゃん：ミニチュア水しぶき＋丸い低めの水音。
         const r = (1 + jitter(0.05)) * p;
-        const ok = engine.playSample('splash', { when: now, gain: 0.44 * v, rate: r, pan, reverb: 0.26 });
-        playBubbleTone(engine, now, { fromHz: 320 * r, midHz: 155 * r, toHz: 410 * r, dur: 0.17, gain: 0.11 * v, reverb: 0.24 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.42, filter: 'lowpass', fromHz: 1700, toHz: 320, gain: 0.18 * v });
+        const ok = engine.playSample('splash', { when: now, gain: 0.42 * v, rate: r, pan, reverb: 0.22 });
+        playBubbleTone(engine, now, { fromHz: 320 * r, midHz: 155 * r, toHz: 400 * r, dur: 0.165, gain: 0.095 * v, reverb: 0.20 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.40, filter: 'lowpass', fromHz: 1650, toHz: 300, gain: 0.15 * v });
         break;
       }
 
       case 'dig': {
-        // 土をほりほり：やわらかい土をかくフォーリー＋小さなぽふっ。
         const r = (1 + jitter(0.09)) * p;
-        const ok = engine.playSample('dig', { when: now, gain: 0.34 * v, rate: r, pan, reverb: 0.12 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.32, filter: 'bandpass', fromHz: 850, toHz: 420, gain: 0.12 * v });
+        const ok = engine.playSample('dig', { when: now, gain: 0.26 * v, rate: r, pan, reverb: 0.10 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.30, filter: 'bandpass', fromHz: 820, toHz: 400, gain: 0.09 * v });
         break;
       }
 
       case 'rustle': {
-        // りんごの木をゆらす：葉っぱのさやさやフォーリー。
         const r = (1 + jitter(0.06)) * p;
-        const ok = engine.playSample('rustle', { when: now, gain: 0.36 * v, rate: r, pan, reverb: 0.2 });
-        engine.playSample('rustle', { when: now + 0.17, gain: 0.22 * v, rate: r * 1.12, pan: -pan, reverb: 0.2 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.45, filter: 'bandpass', fromHz: 2400, toHz: 1400, gain: 0.09 * v });
+        const ok = engine.playSample('rustle', { when: now, gain: 0.28 * v, rate: r, pan, reverb: 0.18 });
+        engine.playSample('rustle', { when: now + 0.17, gain: 0.17 * v, rate: r * 1.12, pan: -pan, reverb: 0.18 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.42, filter: 'bandpass', fromHz: 2200, toHz: 1300, gain: 0.07 * v });
         break;
       }
 
       case 'pop': {
-        // 段ボール・もぐら「ぽすっ／ぽんっ」：コルク＆段ボールの心地よい手触り。
         const r = (1 + jitter(0.07)) * p;
         const ok = p >= 1.15
-          ? engine.playSample('cork', { when: now, gain: 0.34 * v, rate: 0.92 * r, reverb: 0.14 })
-          : engine.playSample('box', { when: now, gain: 0.36 * v, rate: r, reverb: 0.12 });
-        playBubbleTone(engine, now, { fromHz: 190 * r, toHz: 95 * r, dur: 0.085, gain: 0.075 * v, reverb: 0.1 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.16, filter: 'lowpass', fromHz: 900, toHz: 240, gain: 0.12 * v });
+          ? engine.playSample('cork', { when: now, gain: 0.26 * v, rate: 0.92 * r, reverb: 0.12 })
+          : engine.playSample('box', { when: now, gain: 0.28 * v, rate: r, reverb: 0.10 });
+        playBubbleTone(engine, now, { fromHz: 185 * r, toHz: 95 * r, dur: 0.08, gain: 0.06 * v, reverb: 0.08 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.15, filter: 'lowpass', fromHz: 850, toHz: 220, gain: 0.09 * v });
         break;
       }
 
       case 'scratch': {
-        // ゴニャニのつめとぎ：木肌をガリガリかくフォーリー。
         const r = (1 + jitter(0.08)) * p;
-        const ok = engine.playSample('scratch', { when: now, gain: 0.30 * v, rate: r, pan, reverb: 0.12 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.38, filter: 'bandpass', fromHz: 2400, toHz: 1500, gain: 0.08 * v });
+        const ok = engine.playSample('scratch', { when: now, gain: 0.22 * v, rate: r, pan, reverb: 0.10 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.36, filter: 'bandpass', fromHz: 2200, toHz: 1400, gain: 0.065 * v });
         break;
       }
 
       case 'swing': {
-        // ぶらんこ：そよ風を切るやわらかい音。
         const r = (1 + jitter(0.06)) * p;
-        const ok = engine.playSample('swing', { when: now, gain: 0.22 * v, rate: r, pan, reverb: 0.22 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.36, filter: 'bandpass', fromHz: 460, toHz: 860, gain: 0.06 * v });
+        const ok = engine.playSample('swing', { when: now, gain: 0.18 * v, rate: r, pan, reverb: 0.18 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.34, filter: 'bandpass', fromHz: 460, toHz: 820, gain: 0.05 * v });
         break;
       }
 
       case 'whoosh': {
-        // たき火に火がつく：あたたかい炎のぼわっ。
         const r = (1 + jitter(0.05)) * p;
-        const ok = engine.playSample('fireWhoosh', { when: now, gain: 0.36 * v, rate: r, reverb: 0.22 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.6, filter: 'lowpass', fromHz: 320, toHz: 1400, gain: 0.13 * v });
+        const ok = engine.playSample('fireWhoosh', { when: now, gain: 0.28 * v, rate: r, reverb: 0.18 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.56, filter: 'lowpass', fromHz: 300, toHz: 1300, gain: 0.10 * v });
         break;
       }
 
       case 'fizzle': {
-        // 雨でたき火が消える：やわらかい湯気の「しゅわ…」。
-        playSoftNoise(engine, now, { dur: 0.85, filter: 'bandpass', fromHz: 2400, toHz: 3800, q: 0.7, gain: 0.085 * v, reverb: 0.22 });
+        playSoftNoise(engine, now, { dur: 0.80, filter: 'bandpass', fromHz: 2200, toHz: 3400, q: 0.7, gain: 0.065 * v, reverb: 0.18 });
         break;
       }
 
       case 'crackle': {
-        // たき火のパチッ：ごく小さな木のはぜる粒。
-        const r = (1.35 + jitter(0.28)) * p;
-        const ok = engine.playSample('wood2', { when: now, gain: 0.11 * v, rate: r, highpassHz: 1200, filterHz: 5600, dur: 0.07, pan: jitter(0.22), reverb: 0.16 });
-        if (!ok) playSoftNoise(engine, now, { dur: 0.05, filter: 'bandpass', fromHz: 3000, toHz: 2100, q: 1.6, gain: 0.04 * v });
+        const r = (1.35 + jitter(0.24)) * p;
+        const ok = engine.playSample('wood2', { when: now, gain: 0.075 * v, rate: r, highpassHz: 1200, filterHz: 4800, dur: 0.06, pan: jitter(0.20), reverb: 0.14 });
+        if (!ok) playSoftNoise(engine, now, { dur: 0.045, filter: 'bandpass', fromHz: 2800, toHz: 1900, q: 1.6, gain: 0.03 * v });
         break;
       }
 
       case 'step_grass': {
-        // 芝生のちいさな肉球あしおと（控えめで心地よい音量）。
+        // さりげない肉球の「ぽふっ」：連打防止＋控えめな音量でBGMの邪魔をしない。
+        if (now - lastStepAt < 0.22) return;
+        lastStepAt = now;
         engine.playSample('stepGrass', {
           when: now,
-          gain: 0.13 * v,
-          rate: (0.95 + jitter(0.1)) * p,
-          pan: jitter(0.14),
-          reverb: 0.08,
+          gain: 0.24 * v,
+          rate: (0.94 + jitter(0.09)) * p,
+          pan: jitter(0.08),
+          reverb: 0.04,
         });
         break;
       }
 
       case 'step_snow': {
-        // 雪のサクッというちいさな足音。
+        if (now - lastStepAt < 0.22) return;
+        lastStepAt = now;
         engine.playSample('stepSnow', {
           when: now,
-          gain: 0.16 * v,
-          rate: (0.96 + jitter(0.09)) * p,
-          pan: jitter(0.14),
-          reverb: 0.12,
+          gain: 0.26 * v,
+          rate: (0.95 + jitter(0.08)) * p,
+          pan: jitter(0.08),
+          reverb: 0.06,
         });
         break;
       }
 
       case 'page': {
-        // あそび帳をひらく紙めくり。
-        engine.playSample('page', { when: now, gain: 0.30 * v, rate: 0.98 + jitter(0.05), reverb: 0.14 });
+        engine.playSample('page', { when: now, gain: 0.22 * v, rate: 0.98 + jitter(0.04), reverb: 0.10 });
         break;
       }
 
       case 'shutter': {
-        // 撮影のカメラシャッター。
-        engine.playSample('shutter', { when: now, gain: 0.34 * v, rate: 1.0 + jitter(0.02), reverb: 0.14 });
+        engine.playSample('shutter', { when: now, gain: 0.26 * v, rate: 1.0 + jitter(0.02), reverb: 0.10 });
         break;
       }
 
       case 'ui': {
-        // 画面設定のさりげない木製クリック。
-        engine.playSample('wood1', { when: now, gain: 0.13 * v, rate: (1.28 + jitter(0.05)) * p, filterHz: 3600, reverb: 0.08 });
+        engine.playSample('wood1', { when: now, gain: 0.10 * v, rate: (1.28 + jitter(0.04)) * p, filterHz: 3200, reverb: 0.06 });
         break;
       }
 
       default: {
-        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.25 * v, dur: 0.2, pan, reverb: 0.2 });
+        engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.20 * v, dur: 0.18, pan, reverb: 0.16 });
         break;
       }
     }

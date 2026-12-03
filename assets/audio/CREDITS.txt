@@ -1,15 +1,28 @@
 Audio Asset Credits & Licenses
 ==============================
 
-1. Acoustic Instruments (assets/audio/inst/*.mp3)
+1. Background Music (assets/audio/bgm/*.mp3) — All CC0 1.0 Public Domain (OpenGameArt.org)
+   - day.mp3     : "Apple Cider" by Zane Little (SeventhSeeker) — CC0
+                   https://opengameart.org/content/apple-cider
+   - evening.mp3 : "Hot Springs Town" by caesura (Kistol) — CC0
+                   https://opengameart.org/content/hot-springs-town
+   - rain.mp3    : "Emotional Piano Loop" by LifeDisarmoniA — CC0
+                   https://opengameart.org/content/emotional-piano-loop
+   - snow.mp3    : "Snowfall (Looped ver.)" by Casimir — CC0
+                   https://opengameart.org/content/snowfall
+   - studio.mp3  : "Chill lofi inspired" by isaiah658 — CC0
+                   https://opengameart.org/content/chill-lofi-inspired
+   - nap.mp3     : "Where was I?" by vestrel00 — CC0
+                   https://opengameart.org/content/where-was-i
+
+2. Acoustic Instrument SFX Samples (assets/audio/inst/*.mp3)
    Source: Versilian Community Sample Library (VCSL)
    URL: https://github.com/sgossner/VCSL
    License: CC0 1.0 Universal (Public Domain)
-   Instruments used: Marimba, Upright Piano (Knight), Vibraphone (Soft Mallets),
-   Kalimba (Kenya), Folk Harp, Glockenspiel, Strumstick, Woodblock, Cajon,
-   Small Shaker, Sleigh Bells, Nepalese Hand Bells.
+   Instruments: Marimba, Kalimba (Kenya), Folk Harp, Glockenspiel,
+   Woodblock, Cajon, Sleigh Bells, Nepalese Hand Bells.
 
-2. Stylized Foley & Ambience (assets/audio/sfx/*.mp3)
+3. Stylized Foley & Ambience (assets/audio/sfx/*.mp3)
    Source: Rendered and stylized via Lumina SFX (https://github.com/LuminaBench/lumina-sfx)
    License: Lumina Open Game Audio License 1.0 (royalty-free for games, no attribution required)
    with CC0 1.0 source recordings.
