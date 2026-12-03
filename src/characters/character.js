@@ -19,10 +19,12 @@ const FIDGETS = {
   gonyani: [['groom', 2.4], ['flick', 1.5], ['yawn', 1.6], ['look', 2.0]],
 };
 const LOOK_POSES = new Set(['idle', 'sit', 'perch', 'stare', 'wary', 'fish', 'swing', 'peek', 'fidget', 'logsit', 'roast', 'dig']);
-// 雨の日のゴニャニは、この姿勢の間だけ左手でかさをさす。
+// 雨の日のゴニャニは、この姿勢の間だけかさをさす。
 const UMBRELLA_POSES = new Set(['idle', 'walk', 'run', 'jump', 'stare', 'wary', 'sit', 'fidget']);
-const UMBRELLA_ARM = { p: -1.72, z: -.08 };
+// かさを持つ腕は、横へ少し開いて前に上げる。柄が大きな頭の前を通るように。
+const UMBRELLA_ARM = { p: -1.8, z: -.75 };
 const umbrellaHand = new THREE.Vector3();
+const umbrellaHandR = new THREE.Vector3();
 const umbrellaTop = new THREE.Vector3();
 const umbrellaLocal = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -390,6 +392,9 @@ export class StudioCharacter {
     // かさに入れてあげる相手の位置と、どれだけ傾けるか（0〜1）。
     this.umbrellaShare = null;
     this.umbrellaLean = 0;
+    // かさを持つ手（-1: armL、1: armR）。入れてあげる相手の側の手に持ちかえる。
+    this.umbrellaSideGoal = -1;
+    this.umbrellaSideBlend = -1;
     this.frog = null;
     this.floorPose = false;
     this.renderPose = 'idle';
@@ -570,13 +575,20 @@ export class StudioCharacter {
       this.umbrellaSideX = sideX / length;
       this.umbrellaSideZ = sideZ / length;
       leanGoal = share.amount ?? 1;
+      if (Math.abs(this.umbrellaSideX) > .3) this.umbrellaSideGoal = Math.sign(this.umbrellaSideX);
     }
     this.umbrellaLean += (leanGoal - this.umbrellaLean) * Math.min(1, dt * 4);
+    this.umbrellaSideBlend += (this.umbrellaSideGoal - this.umbrellaSideBlend) * Math.min(1, dt * 7);
     const lean = this.umbrellaLean;
+    const side = this.umbrellaSideBlend;
     const lx = (this.umbrellaSideX || 0) * lean, lz = (this.umbrellaSideZ || 0) * lean;
     this.armLPivot.updateMatrix();
-    umbrellaHand.set(-.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armLPivot.matrix).multiplyScalar(this.bipedGroup.scale.x);
-    umbrellaTop.set(-.1 + lx * .5, 2.58 - lean * .06, .08 + lz * .5);
+    this.armRPivot.updateMatrix();
+    umbrellaHand.set(-.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armLPivot.matrix);
+    umbrellaHandR.set(.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armRPivot.matrix);
+    umbrellaHand.lerp(umbrellaHandR, (side + 1) / 2).multiplyScalar(this.bipedGroup.scale.x);
+    // 柄は顔の横の少し前を通して、大きな頭に刺さらないようにする。相手がいれば、その頭の上へ寄せて高くかかげる。
+    umbrellaTop.set(side * .55 + lx * .45, 2.62 + lean * .12, .92 + lz * .3);
     umbrellaLocal.subVectors(umbrellaTop, umbrellaHand);
     const length = umbrellaLocal.length();
     this.umbrellaShaft.position.copy(umbrellaHand);
@@ -586,8 +598,10 @@ export class StudioCharacter {
     this.umbrellaCanopy.position.copy(umbrellaTop);
     // 閉じたかさは細く、開くにつれて広がる。
     const open = .22 + .78 * THREE.MathUtils.smoothstep(u, .1, 1);
-    this.umbrellaCanopy.scale.set(open, .8 + .2 * open, open);
-    this.umbrellaCanopy.rotation.set(lz * .32, 0, -lx * .32);
+    // 二匹で入るときは、少し大きく開く。かさは頭の後ろまでおおうように少しうしろへ傾ける。
+    const wide = open * (1 + .22 * lean);
+    this.umbrellaCanopy.scale.set(wide, .8 + .2 * open, wide);
+    this.umbrellaCanopy.rotation.set(-.2 + lz * .2, 0, -lx * .18);
   }
 
   getUmbrellaTip(target) {
@@ -1227,15 +1241,20 @@ export class StudioCharacter {
       this.setFace(this.isGonyani ? 'gonyani-wary' : 'du');
     }
 
-    // 雨の日のゴニャニは、手があいている姿勢の間だけ左手でかさをさす。
+    // 雨の日のゴニャニは、手があいている姿勢の間だけかさをさす。
     const holdUmbrella = this.rain && this.isGonyani && !this.sheltered && !isStudioMode && qb < .5
       && UMBRELLA_POSES.has(pose) && !(pose === 'fidget' && this.fidget?.type === 'yawn');
     this.umbrellaHold += ((holdUmbrella ? 1 : 0) - this.umbrellaHold) * Math.min(1, dt * 6);
     if (!holdUmbrella && this.umbrellaHold < .004) this.umbrellaHold = 0;
     if (this.umbrellaHold > 0) {
       this.ensureUmbrella();
-      armLP += (UMBRELLA_ARM.p - armLP) * this.umbrellaHold;
-      armLZ += (UMBRELLA_ARM.z - armLZ) * this.umbrellaHold;
+      // 持っている側の腕だけを上げる。持ちかえる間は、両方の腕が少しずつ動く。
+      const right = (this.umbrellaSideBlend + 1) / 2;
+      const holdL = this.umbrellaHold * (1 - right), holdR = this.umbrellaHold * right;
+      armLP += (UMBRELLA_ARM.p - armLP) * holdL;
+      armLZ += (UMBRELLA_ARM.z - armLZ) * holdL;
+      armRP += (UMBRELLA_ARM.p - armRP) * holdR;
+      armRZ += (-UMBRELLA_ARM.z - armRZ) * holdR;
     }
 
     // 見つめる先があれば、頭だけをそちらに向ける。

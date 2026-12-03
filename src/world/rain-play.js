@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { puddleAt } from './rain.js?v=1';
-import { CAMPFIRE, SWING } from './woodland.js?v=6';
+import { CAMPFIRE, SWING } from './woodland.js?v=7';
 import { pickClearYaw } from './camera-view.js?v=1';
 
 const { smoothstep } = THREE.MathUtils;
