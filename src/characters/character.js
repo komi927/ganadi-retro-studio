@@ -9,7 +9,7 @@ import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materi
 // 遊びの最中のしぐさは、4足歩きでも2足の体で見せる。
 const ACTIVITY_POSES = new Set([
   'peek', 'push', 'fish', 'swing', 'bonk', 'swat', 'shake',
-  'dig', 'startle', 'scratch', 'boxhead', 'logsit', 'roast', 'pawshake',
+  'dig', 'startle', 'scratch', 'boxhead', 'logsit', 'roast', 'pawshake', 'showFish',
 ]);
 const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek', ...ACTIVITY_POSES]);
 const BREATH_LIFE = 1.15;
@@ -39,6 +39,7 @@ const STEM_ARC = [.28, .5, .64, .7, .62, .5];
 // 茎は6角の管を8つにつないだ1つの形。毎フレーム、頂点の位置だけを動かす。
 const STEM_RINGS = 13, STEM_SIDES = 6;
 const LEAF = { r: 1.08, share: 1.3 };
+const pawL = new THREE.Vector3();
 const umbrellaHand = new THREE.Vector3();
 const umbrellaHandR = new THREE.Vector3();
 const stemKnots = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -1372,6 +1373,34 @@ export class StudioCharacter {
       tailWag = Math.sin(age * 3) * .15;
       earLFlap = earRFlap = -.1;
       if (this.isGonyani) this.setFace(age > .7 ? 'gonyani-sleep' : 'gonyani-stare');
+    } else if (pose === 'showFish') {
+      // つれたものを両手で胸の前に持って見せる。ガナディは魚ならぴょんぴょん、長ぐつならしょんぼり。
+      // ゴニャニは魚をじっと見つめ、長ぐつからは顔をそむける。
+      const age = this.activity.t;
+      const boot = this.activity.boot;
+      armLP = armRP = -1.45;
+      armLZ = .5; armRZ = -.5;
+      if (!this.isGonyani && !boot) {
+        bodyY = Math.abs(Math.sin(age * 7.5)) * .13 * Math.max(0, 1 - age / 2);
+        tailWag = Math.sin(age * 16) * .6;
+        earLFlap = earRFlap = .25 * Math.abs(Math.sin(age * 7.5));
+        this.setFace('happy');
+      } else if (!this.isGonyani) {
+        headPitch = .2;
+        earLFlap = earRFlap = -.32;
+        tailPitch = -.3;
+        this.setFace('du');
+      } else if (!boot) {
+        headPitch = .2;
+        tailWag = Math.sin(age * 5) * .35;
+        earLFlap = earRFlap = -.08;
+        this.setFace('gonyani-stare');
+      } else {
+        headYaw = .55;
+        headPitch = -.04;
+        earLFlap = earRFlap = -.3;
+        this.setFace('gonyani-wary');
+      }
     } else if (pose === 'boxhead') {
       // 頭にはまった段ボールを両手で持って、よたよた歩く。
       const age = this.activity.t;
@@ -1619,6 +1648,16 @@ export class StudioCharacter {
   }
 
   // 頭のてっぺんそのもの（ちょうちょがとまる、りんごが当たる位置）。吹き出しの位置より少し低い。
+  // 両手のあいだ（持ったものを見せる位置）。
+  getPawsWorldPos(target) {
+    this.root.updateMatrixWorld(true);
+    pawL.set(-.6 * S, -6.6 * S, .9 * S);
+    this.armLPivot.localToWorld(pawL);
+    target.set(.6 * S, -6.6 * S, .9 * S);
+    this.armRPivot.localToWorld(target);
+    return target.add(pawL).multiplyScalar(.5);
+  }
+
   getHeadCrownWorldPos(target) {
     if (this.renderPose === 'bun' || this.floorPose || this.mochiMesh?.visible) {
       this.getHeadTopWorldPos(target);
