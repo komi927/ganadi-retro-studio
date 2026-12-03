@@ -104,8 +104,8 @@ function paintMeadow(places, palette) {
   }
   // ぶらんこの下は、こいだ足で芝が少しすり減っている。
   ctx.save();
-  ctx.translate(SWING.x - 1.85, SWING.z);
-  ctx.scale(2.5, 2.6);
+  ctx.translate(SWING.x - 2.48, SWING.z);
+  ctx.scale(3.1, 2.6);
   const worn = ctx.createRadialGradient(0, 0, .1, 0, 0, 1);
   worn.addColorStop(0, `rgba(${palette.worn}, .32)`);
   worn.addColorStop(1, `rgba(${palette.worn}, 0)`);
@@ -322,7 +322,8 @@ export function buildWoodland(parent) {
           part('box',bark,.16,1.9,0,.045,1,.045);
           part('hip',honey,.16,1.35,0,.48,.48,.48);
         });
-        for(const x of [-1.22,1.22]) part('box',wood,x,1.67,0,.24,3.34,.24);
+        // 柱の先が屋根板から突き出ないよう、屋根の下でとめる。
+        for(const x of [-1.22,1.22]) part('box',wood,x,1.6,0,.24,3.2,.24);
         sheltered(.6, () => roof('#7999ac',3.4,3.32,2.8));
         solid(0,0,2.6,2.55); break;
       case 'snack':
@@ -437,9 +438,11 @@ export function buildWoodland(parent) {
   const swingTree = { positions: [], colors: [], snowColors: [] };
   origin = { x: 0, z: 0, yaw: SWING.yaw }; bucket = swingTree;
   part('hip', bark, 0, 1.65, 0, .82, 3.3, .84);
-  part('barrel', bark, -1.6, 3.3, 0, .32, 3.5, .32, 0, 0, Math.PI / 2);
+  // ぶらんこを2つ、頭がロープの間におさまる幅で吊るすので、枝は長め。
+  part('barrel', bark, -2.3, 3.3, 0, .32, 4.8, .32, 0, 0, Math.PI / 2);
   part('crown', '#6aa765', .25, 4.85, 0, 4.4, 2.9, 3.8);
   part('crown', '#7fb86f', -2.4, 4.3, .15, 2.7, 1.8, 2.4);
+  part('crown', '#6aa765', -4.05, 3.95, -.1, 1.7, 1.25, 1.6);
   part('crown', '#5f9c5d', 1.05, 4.35, -.7, 2.4, 1.7, 2.2);
   origin = { x: 0, z: 0, yaw: 0 }; bucket = null;
   obstacles.push({ x: SWING.x, z: SWING.z, r: .55 });
@@ -511,16 +514,18 @@ export function buildWoodland(parent) {
   const ropeMaterial = createCelMaterial('#E8D4AE', '#C9B085', '#9C845E');
   const seatMaterial = createCelMaterial('#D7A673', '#B07E52', '#875D3B');
   const ropeGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.05, 1, .05).translate(0, -.5, 0), true);
-  const seatGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.7, .07, .34), true);
+  // ロープは頭（耳まで幅 ±0.83）の外を通るように ±0.92 に張る。座る板もその幅にする。
+  const ROPE_SPREAD = .92;
+  const seatGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(ROPE_SPREAD * 2 + .1, .07, .36), true);
   const ROPE = 2.42;
-  // 二匹が並んで乗っても頭がぶつからない間をあける。
-  const seats = [-1.05, -2.65].map((along) => {
+  // 二匹が並んで乗っても、頭もロープもぶつからない間をあける。
+  const seats = [-1.45, -3.5].map((along) => {
     const hinge = new THREE.Group();
     hinge.position.set(along, 3.24, 0);
     swingPivot.add(hinge);
     for (const side of [-1, 1]) {
       const rope = new THREE.Mesh(ropeGeometry, ropeMaterial);
-      rope.position.x = side * .3;
+      rope.position.x = side * ROPE_SPREAD;
       rope.scale.y = ROPE;
       hinge.add(rope);
     }
@@ -528,7 +533,7 @@ export function buildWoodland(parent) {
     plank.position.y = -ROPE;
     hinge.add(plank);
     const rest = new THREE.Vector3(SWING.x + along, 3.24 - ROPE, SWING.z);
-    obstacles.push({ x: rest.x, z: rest.z, r: .36 });
+    obstacles.push({ x: rest.x, z: rest.z, hw: ROPE_SPREAD + .05, hd: .22, c: 1, s: 0 });
     return { hinge, plank, rest, angle: 0, speed: 0, rope: ROPE };
   });
 

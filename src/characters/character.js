@@ -19,14 +19,36 @@ const FIDGETS = {
   gonyani: [['groom', 2.4], ['flick', 1.5], ['yawn', 1.6], ['look', 2.0]],
 };
 const LOOK_POSES = new Set(['idle', 'sit', 'perch', 'stare', 'wary', 'fish', 'swing', 'peek', 'fidget', 'logsit', 'roast', 'dig']);
-// 雨の日のゴニャニは、この姿勢の間だけかさをさす。
+// 段ボールをかぶっている間の耳のたたみ方（箱の壁から耳先が出ないように）。
+const BOXHEAD_EAR = -.35;
+// 井戸をのぞくときの、体の持ちあげ・前かがみ・頭の傾き。
+const PEEK_LIFT = .58, PEEK_PITCH = .22, PEEK_HEAD = .14;
+// 雨の日のゴニャニは、この姿勢の間だけかさ（はすの葉）をかざす。
 const UMBRELLA_POSES = new Set(['idle', 'walk', 'run', 'jump', 'stare', 'wary', 'sit', 'fidget']);
-// かさを持つ腕は、横へ少し開いて前に上げる。柄が大きな頭の前を通るように。
-const UMBRELLA_ARM = { p: -1.8, z: -.75 };
+// はすの葉を持つ前足は、ほぼ真横へ少し上に開く（手先は体の外、頬の下に来る）。
+const UMBRELLA_ARM = { p: -.15, z: -1.68 };
+// はすの葉は、茎が葉のまんなか（へそ）の裏につく。茎は前足から頬と耳の外をまわり、耳の上で内へ曲がって
+// 葉の裏をくぐり、頭の真上のへそへとどく。右手側（side=+1）の通り道。手の位置は実際の前足から取る。
+const STEM_SOLO = [[.84, 1.34, .1], [.88, 1.9, .05], [.8, 2.36, .01], [.42, 2.58, -.02], [.05, 2.65, -.03]];
+// 葉をおろしている途中（木の下や屋根の下）は、すぼめた葉を肩の外へ下げる。
+const STEM_LOWERED = [[.86, 1.02, .1], [.92, 1.14, .06], [.95, 1.25, .04], [.96, 1.36, .02], [.96, 1.46, .02]];
+// かかげる・おろす途中は、いったん耳の外で上まで上げてから頭の上へ寄せる（すぼめた葉が頭を通らないように）。
+const STEM_RAISED_SIDE = [[.84, 1.34, .1], [.9, 1.9, .05], [.94, 2.32, .02], [.94, 2.58, 0], [.92, 2.74, -.01]];
+// 持ちかえで顔の前を通るときの、前へのふくらみ（手と通り道の点ごと）。
+const STEM_ARC = [.28, .5, .64, .7, .62, .5];
+// 茎は6角の管を8つにつないだ1つの形。毎フレーム、頂点の位置だけを動かす。
+const STEM_RINGS = 13, STEM_SIDES = 6;
+const LEAF = { r: 1.08, share: 1.3 };
 const umbrellaHand = new THREE.Vector3();
 const umbrellaHandR = new THREE.Vector3();
-const umbrellaTop = new THREE.Vector3();
-const umbrellaLocal = new THREE.Vector3();
+const stemKnots = Array.from({ length: 6 }, () => new THREE.Vector3());
+const stemCurve = new THREE.CatmullRomCurve3(stemKnots, false, 'centripetal');
+const stemCenters = Array.from({ length: STEM_RINGS }, () => new THREE.Vector3());
+const stemTangent = new THREE.Vector3();
+const stemNormal = new THREE.Vector3();
+const stemBinormal = new THREE.Vector3();
+const stemRing = Array.from({ length: STEM_RINGS * STEM_SIDES }, () => new THREE.Vector3());
+const stemFace = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const UP = new THREE.Vector3(0, 1, 0);
 let breathTexture = null;
 const mouth = new THREE.Vector3();
@@ -496,7 +518,27 @@ export class StudioCharacter {
   }
 
   // やきいもの枝。右手に持って、先を火の上へ出す。先には遊びの側がおいもをつける。
+  // 枝の先のおいもを、手に持ちかえる（食べるとき）。枝はしまう。
+  holdStickFood() {
+    if (this.handFood || !this.stickTip || !this.stickGroup?.visible) return;
+    const food = this.stickTip.children.find((child) => child.isMesh);
+    if (!food) return;
+    this.stickGroup.children[0].visible = false;
+    this.stickGroup.add(food);
+    // 両手のあいだ、口の前に来るよう、右手から内側・前へずらす。
+    food.position.set(this.isGonyani ? -.17 : -.2, -.02, .2);
+    food.rotation.set(.3, 0, .6);
+    food.scale.setScalar(1.15);
+    this.handFood = food;
+  }
+
   setStick(visible) {
+    // しまうとき、または新しく枝を出すときは、前に手に持ったおいもを片づける。
+    if (this.handFood && (!visible || !this.stickGroup?.visible)) {
+      this.handFood.parent?.remove(this.handFood);
+      this.handFood = null;
+      if (this.stickGroup) this.stickGroup.children[0].visible = true;
+    }
     if (!this.stickGroup) {
       if (!visible) return null;
       this.stickGroup = new THREE.Group();
@@ -525,45 +567,106 @@ export class StudioCharacter {
     return this.rodTip.getWorldPosition(target);
   }
 
-  // 雨の日のかさ。柄は手から、かさは頭の上で水平に開く。使うときに初めて作る。
+  // 雨の日の、はすの葉のかさ。使うときに初めて作る。
+  // 茎は1本の管で、毎フレームは頂点の位置と面の向きだけを書きかえる（形を作り直さない）。
   ensureUmbrella() {
     if (this.umbrellaGroup) return;
     const cel = (geometry) => ensureFlatNormalAttribute(geometry, true);
     const group = new THREE.Group();
     group.name = 'Umbrella';
-    const shaft = new THREE.Mesh(
-      cel(new THREE.CylinderGeometry(.016, .016, 1, 5).translate(0, .5, 0)),
-      createCelMaterial('#8A7564', '#6E5B4D', '#4D3F36'),
-    );
-    shaft.name = 'Umbrella_Shaft';
+    // 茎：リングどうしを四角でつないだ管（重複頂点つき）。aFlatNormal も毎フレーム更新する。
+    const faces = (STEM_RINGS - 1) * STEM_SIDES * 2;
+    const stemGeometry = new THREE.BufferGeometry();
+    stemGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(faces * 9), 3).setUsage(THREE.DynamicDrawUsage));
+    stemGeometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(faces * 9), 3).setUsage(THREE.DynamicDrawUsage));
+    stemGeometry.setAttribute('aFlatNormal', stemGeometry.attributes.normal);
+    const stem = new THREE.Mesh(stemGeometry, createCelMaterial('#72BF63', '#529B4D', '#397539'));
+    stem.name = 'Umbrella_Stem';
+    stem.frustumCulled = false;
+    group.add(stem);
+    this.umbrellaStem = stem;
+    // 前足の下に少し出る、茎の切り口。
+    const stub = new THREE.Mesh(cel(new THREE.CylinderGeometry(.042, .042, .12, 6).translate(0, -.06, 0)), createCelMaterial('#72BF63', '#529B4D', '#397539'));
+    const cap = new THREE.Mesh(cel(new THREE.CylinderGeometry(.043, .043, .01, 6).translate(0, -.12, 0)), createCelMaterial('#BEE39E', '#9CC67E', '#78A360'));
+    stub.add(cap);
+    group.add(stub);
+    this.umbrellaStub = stub;
+
+    // 葉：へそを中心にした浅いドーム。ふちはゆるく波打つ。葉の裏は明るめの色。
     const canopyGroup = new THREE.Group();
-    const top = new THREE.Mesh(cel(new THREE.ConeGeometry(.98, .36, 8, 1, true)), createCelMaterial('#FFD45E', '#F0B83E', '#C98E2B'));
-    top.name = 'Umbrella_Top';
-    top.position.y = .14;
-    const under = new THREE.Mesh(cel(new THREE.ConeGeometry(.95, .33, 8, 1, true)), createCelMaterial('#F6CB63', '#D9A546', '#A8792E'));
-    under.material.side = THREE.BackSide;
-    under.position.y = .12;
-    const tip = new THREE.Mesh(cel(new THREE.IcosahedronGeometry(.035, 0)), createCelMaterial('#8A7564', '#6E5B4D', '#4D3F36'));
-    tip.position.y = .34;
-    const grip = new THREE.Mesh(cel(new THREE.IcosahedronGeometry(.045, 0)), createCelMaterial('#C9774E', '#A85E3C', '#7C432B'));
-    shaft.add(grip);
+    const SEG = 14;
+    const point = (rn, k, y) => {
+      const a = k / SEG * Math.PI * 2;
+      const wave = rn >= 1 ? 1 + .045 * Math.cos(5 * a) : 1;
+      return [Math.cos(a) * LEAF.r * rn * wave, y + (rn >= 1 ? .025 * Math.sin(5 * a) : 0), Math.sin(a) * LEAF.r * rn * wave];
+    };
+    const tri = (list, a, b, c, up) => {
+      const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      list.push(...((ny > 0) === up ? [a, b, c] : [a, c, b]));
+    };
+    const top = [], under = [], veins = [];
+    for (let k = 0; k < SEG; k++) {
+      for (const [list, up, dy] of [[top, true, 0], [under, false, -.02]]) {
+        const d = (q) => [q[0], q[1] + dy, q[2]];
+        const c0 = d([0, 0, 0]), m0 = d(point(.52, k, -.05)), m1 = d(point(.52, k + 1, -.05));
+        const o0 = d(point(1, k, -.22)), o1 = d(point(1, k + 1, -.22));
+        tri(list, c0, m0, m1, up);
+        tri(list, m0, o0, o1, up);
+        tri(list, m0, o1, m1, up);
+      }
+    }
+    // 葉脈：へそから外へ6本。表から少し浮かせた細い三角。
+    for (let i = 0; i < 6; i++) {
+      const a = (i + .3) / 6 * Math.PI * 2;
+      const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+      const at = (rn) => -.05 * Math.min(1, rn / .52) - .17 * Math.max(0, (rn - .52) / .48) + .018;
+      // 根元から先へ細くなる2段の細長い形にして、葉のドームに沿わせる。
+      const r0 = .09, r1 = .45, r2 = .72;
+      const p = (rn, half) => [[dx * rn * LEAF.r + px * half, at(rn), dz * rn * LEAF.r + pz * half], [dx * rn * LEAF.r - px * half, at(rn), dz * rn * LEAF.r - pz * half]];
+      const [a0, b0] = p(r0, .016), [a1, b1] = p(r1, .011);
+      const tip = [dx * r2 * LEAF.r, at(r2), dz * r2 * LEAF.r];
+      tri(veins, a0, b0, b1, true);
+      tri(veins, a0, b1, a1, true);
+      tri(veins, a1, b1, tip, true);
+    }
+    const leafGeometry = (list) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(list.flat(), 3));
+      geometry.computeVertexNormals();
+      return cel(geometry);
+    };
+    const leafTop = new THREE.Mesh(leafGeometry(top), createCelMaterial('#68BE6A', '#4EA158', '#387D45'));
+    leafTop.name = 'Umbrella_Leaf';
+    const leafUnder = new THREE.Mesh(leafGeometry(under), createCelMaterial('#9CD693', '#82C07E', '#629E63'));
+    leafUnder.name = 'Umbrella_LeafUnder';
+    const leafVeins = new THREE.Mesh(leafGeometry(veins), createCelMaterial('#8CD182', '#6FB56B', '#4F9152'));
+    const navel = new THREE.Mesh(cel(new THREE.CylinderGeometry(.105, .105, .02, 6)), createCelMaterial('#B8E39A', '#96C97D', '#70A35E'));
+    navel.position.y = .01;
+    // 葉は、茎の先（へその裏）を原点にして少し上に置く。かえるはへその上にとまる。
+    const leaf = new THREE.Group();
+    leaf.position.y = .02;
+    leaf.add(leafTop, leafUnder, leafVeins, navel);
     this.umbrellaTipPoint = new THREE.Object3D();
-    this.umbrellaTipPoint.position.y = .38;
-    canopyGroup.add(top, under, tip, this.umbrellaTipPoint);
-    group.add(shaft, canopyGroup);
+    this.umbrellaTipPoint.position.y = .05;
+    canopyGroup.add(leaf, this.umbrellaTipPoint);
+    group.add(canopyGroup);
     group.visible = false;
     this.bodyGroup.add(group);
     this.umbrellaGroup = group;
-    this.umbrellaShaft = shaft;
     this.umbrellaCanopy = canopyGroup;
+    this.umbrellaSway = 0;
   }
 
-  // 手の位置から頭の上のかさまで柄をのばす。相手がいれば、かさをそちらへ傾ける。
-  updateUmbrella(dt) {
+  // 前足から頭の上のはすの葉まで茎をのばす。相手がいれば、二匹のあいだ（少し相手寄り）へ葉を移して高くかかげる。
+  updateUmbrella(dt, moving = false) {
     if (!this.umbrellaGroup) return;
     const u = this.umbrellaHold;
     this.umbrellaGroup.visible = u > .03;
-    if (!this.umbrellaGroup.visible) return;
+    if (!this.umbrellaGroup.visible) {
+      // 葉をおろしたら、いつもの手に戻しておく。
+      if (!this.umbrellaShare) this.umbrellaSideGoal = this.umbrellaSideBlend = -1;
+      return;
+    }
     const share = this.umbrellaShare;
     let leanGoal = 0;
     if (share) {
@@ -574,34 +677,103 @@ export class StudioCharacter {
       const length = Math.hypot(sideX, sideZ) || 1;
       this.umbrellaSideX = sideX / length;
       this.umbrellaSideZ = sideZ / length;
-      leanGoal = share.amount ?? 1;
+      this.umbrellaShareDistance = length;
       if (Math.abs(this.umbrellaSideX) > .3) this.umbrellaSideGoal = Math.sign(this.umbrellaSideX);
+      // 持ちかえが済んでから、葉を差し出す。
+      leanGoal = Math.abs(this.umbrellaSideBlend - this.umbrellaSideGoal) < .35 ? (share.amount ?? 1) : 0;
     }
     this.umbrellaLean += (leanGoal - this.umbrellaLean) * Math.min(1, dt * 4);
-    this.umbrellaSideBlend += (this.umbrellaSideGoal - this.umbrellaSideBlend) * Math.min(1, dt * 7);
+    this.umbrellaSideBlend += (this.umbrellaSideGoal - this.umbrellaSideBlend) * Math.min(1, dt * 6);
     const lean = this.umbrellaLean;
-    const side = this.umbrellaSideBlend;
-    const lx = (this.umbrellaSideX || 0) * lean, lz = (this.umbrellaSideZ || 0) * lean;
+    const right = (this.umbrellaSideBlend + 1) / 2;
+    // 持ちかえ：右手（phi=0）と左手（phi=π）のあいだは、顔の前を弧を描いて通る。
+    const phi = (1 - right) * Math.PI;
+    const side = Math.cos(phi), front = Math.sin(phi);
+    const lift = THREE.MathUtils.smoothstep(u, .05, .65);
+    const open = THREE.MathUtils.smoothstep(u, .35, 1);
+    const ux = this.umbrellaSideX || 0, uz = this.umbrellaSideZ || 0;
+    // あいあいがさ：葉の中心は二匹の間より少し相手寄り（距離の55%）。茎は頭の後ろ寄りのすきまを通す。
+    const reach = Math.min(THREE.MathUtils.clamp(this.umbrellaShareDistance || 1.7, 1.2, 1.9) * .55, 1);
+    const cx = Math.abs(ux) * reach, cz = uz * reach - .08;
+    const shared = [[.86, 1.32, -.08], [cx + .06, 1.86, -.19], [cx + .03, 2.3, -.16], [cx, 2.56, cz * .6 - .06], [cx, 2.72, cz]];
+    // 天使の輪や悪魔の角をつけているときは、葉を少し高くかかげて重ならないようにする。
+    const crown = this.haloMesh.visible || this.devilHornsGroup.visible ? .16 : 0;
+
+    // 茎の通り道（体の座標）。最初の点は実際の前足の位置。
+    const scale = this.bipedGroup.scale.x;
     this.armLPivot.updateMatrix();
     this.armRPivot.updateMatrix();
     umbrellaHand.set(-.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armLPivot.matrix);
     umbrellaHandR.set(.6 * S, -6.6 * S, .9 * S).applyMatrix4(this.armRPivot.matrix);
-    umbrellaHand.lerp(umbrellaHandR, (side + 1) / 2).multiplyScalar(this.bipedGroup.scale.x);
-    // 柄は顔の横の少し前を通して、大きな頭に刺さらないようにする。相手がいれば、その頭の上へ寄せて高くかかげる。
-    umbrellaTop.set(side * .55 + lx * .45, 2.62 + lean * .12, .92 + lz * .3);
-    umbrellaLocal.subVectors(umbrellaTop, umbrellaHand);
-    const length = umbrellaLocal.length();
-    this.umbrellaShaft.position.copy(umbrellaHand);
-    this.umbrellaShaft.quaternion.setFromUnitVectors(UP, umbrellaLocal.divideScalar(length));
-    this.umbrellaShaft.scale.set(1, length, 1);
-    this.umbrellaShaft.children[0].scale.set(1, 1 / length, 1);
-    this.umbrellaCanopy.position.copy(umbrellaTop);
-    // 閉じたかさは細く、開くにつれて広がる。
-    const open = .22 + .78 * THREE.MathUtils.smoothstep(u, .1, 1);
-    // 二匹で入るときは、少し大きく開く。かさは頭の後ろまでおおうように少しうしろへ傾ける。
-    const wide = open * (1 + .22 * lean);
-    this.umbrellaCanopy.scale.set(wide, .8 + .2 * open, wide);
-    this.umbrellaCanopy.rotation.set(-.2 + lz * .2, 0, -lx * .18);
+    stemKnots[0].lerpVectors(umbrellaHand, umbrellaHandR, right).multiplyScalar(scale);
+    stemKnots[0].z += front * STEM_ARC[0];
+    // かかげる途中：前半は肩の外から耳の外の上へ、後半で頭の上へ。
+    const up1 = THREE.MathUtils.smoothstep(lift, 0, .6), up2 = THREE.MathUtils.smoothstep(lift, .45, 1);
+    for (let k = 1; k < 6; k++) {
+      const solo = STEM_SOLO[k - 1], low = STEM_LOWERED[k - 1], mid = STEM_RAISED_SIDE[k - 1], wide = shared[k - 1];
+      const held = (i) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(low[i], mid[i], up1), solo[i], up2);
+      const x = THREE.MathUtils.lerp(held(0), wide[0], lean);
+      const y = THREE.MathUtils.lerp(held(1), wide[1], lean) + (k > 2 ? crown * lift : 0);
+      const z = THREE.MathUtils.lerp(held(2), wide[2], lean);
+      stemKnots[k].set(side * x, y, z + front * STEM_ARC[k]);
+    }
+    // 管の各リングの中心と向き。半径は握り 0.042 → 葉の付け根 0.028。
+    for (let i = 0; i < STEM_RINGS; i++) stemCurve.getPoint(i / (STEM_RINGS - 1), stemCenters[i]);
+    stemNormal.set(0, 0, 1);
+    for (let i = 0; i < STEM_RINGS; i++) {
+      const a = stemCenters[Math.max(0, i - 1)], b = stemCenters[Math.min(STEM_RINGS - 1, i + 1)];
+      stemTangent.subVectors(b, a).normalize();
+      // 前のリングの向きを引きついで、ねじれないようにする。
+      stemBinormal.crossVectors(stemTangent, stemNormal);
+      if (stemBinormal.lengthSq() < 1e-6) stemBinormal.crossVectors(stemTangent, UP);
+      stemBinormal.normalize();
+      stemNormal.crossVectors(stemBinormal, stemTangent).normalize();
+      const t = i / (STEM_RINGS - 1);
+      const radius = t < .5 ? THREE.MathUtils.lerp(.042, .036, t * 2) : THREE.MathUtils.lerp(.036, .028, (t - .5) * 2);
+      for (let j = 0; j < STEM_SIDES; j++) {
+        const a2 = j / STEM_SIDES * Math.PI * 2;
+        stemRing[i * STEM_SIDES + j].copy(stemCenters[i])
+          .addScaledVector(stemNormal, Math.cos(a2) * radius)
+          .addScaledVector(stemBinormal, Math.sin(a2) * radius);
+      }
+    }
+    const positions = this.umbrellaStem.geometry.attributes.position;
+    const normals = this.umbrellaStem.geometry.attributes.normal;
+    let v = 0;
+    const put = (p0, p1, p2) => {
+      stemFace[0].subVectors(p1, p0);
+      stemFace[1].subVectors(p2, p0);
+      stemFace[2].crossVectors(stemFace[0], stemFace[1]).normalize();
+      for (const q of [p0, p1, p2]) {
+        positions.setXYZ(v, q.x, q.y, q.z);
+        normals.setXYZ(v, stemFace[2].x, stemFace[2].y, stemFace[2].z);
+        v++;
+      }
+    };
+    for (let i = 0; i < STEM_RINGS - 1; i++) {
+      for (let j = 0; j < STEM_SIDES; j++) {
+        const a0 = stemRing[i * STEM_SIDES + j], a1 = stemRing[i * STEM_SIDES + (j + 1) % STEM_SIDES];
+        const b0 = stemRing[(i + 1) * STEM_SIDES + j], b1 = stemRing[(i + 1) * STEM_SIDES + (j + 1) % STEM_SIDES];
+        put(a0, b0, b1);
+        put(a0, b1, a1);
+      }
+    }
+    positions.needsUpdate = true;
+    normals.needsUpdate = true;
+    this.umbrellaStem.geometry.computeBoundingSphere();
+    // 切り口は、握りの下へ茎の向きのまま少し出す。
+    stemTangent.subVectors(stemCenters[1], stemCenters[0]).normalize();
+    this.umbrellaStub.position.copy(stemCenters[0]);
+    this.umbrellaStub.quaternion.setFromUnitVectors(UP, stemTangent);
+
+    // 葉：茎の先（へその裏）に置く。少しうしろへ傾け、あいあいがさでは相手側へ少しだけ傾ける。
+    this.umbrellaCanopy.position.copy(stemCenters[STEM_RINGS - 1]);
+    this.umbrellaSway += dt;
+    const sway = Math.sin(this.umbrellaSway * 6.5 - .6) * (moving ? .04 : .012);
+    this.umbrellaCanopy.rotation.set(-.07 - (moving ? .05 : 0) + sway + uz * .08 * lean, 0, -side * .03 * (1 - lean) - ux * .08 * lean);
+    // 閉じた葉は細くすぼまり、開くにつれて広がる。二匹で入るときは大きく開く。
+    const spread = THREE.MathUtils.lerp(.22, 1, open) * THREE.MathUtils.lerp(1, LEAF.share, lean);
+    this.umbrellaCanopy.scale.set(spread, THREE.MathUtils.lerp(1.35, 1, open), spread);
   }
 
   getUmbrellaTip(target) {
@@ -635,7 +807,10 @@ export class StudioCharacter {
     const base = FIDGETS[this.isGonyani ? 'gonyani' : 'ganadi'];
     // 雨にぬれたガナディは、ときどき体をぶるぶるっとふる。
     const pool = this.rain && !this.sheltered && !this.isGonyani ? [...base, ['shake', 1.25], ['shake', 1.25]] : base;
-    const options = pool.filter(([type]) => type !== this.lastFidget);
+    // はすの葉をかざしている間は、葉をおろすあくびと、葉を持つ右手を使う毛づくろいはしない。
+    const holding = this.umbrellaHold > .5;
+    const options = pool.filter(([type]) => type !== this.lastFidget
+      && !(holding && (type === 'yawn' || (type === 'groom' && this.umbrellaSideGoal > 0))));
     const [type, duration] = options[Math.floor(Math.random() * options.length)];
     this.lastFidget = type;
     this.fidget = { type, duration, t: 0 };
@@ -741,8 +916,10 @@ export class StudioCharacter {
     const finishedBow = pose === 'bow' && bowProgress >= 1;
     if (finishedBow) pose = 'idle';
     // 立ち止まってしばらくすると、ひとりでしぐさを始める。何か起きたらすぐやめる。
+    // あいあいがさの間は、あくびなどで葉をおろさないよう、しぐさを始めない。
     const restless = this.fidgetsEnabled && !isStudioMode && pose === 'idle' && this.onGround && !finishedBow
-      && !this.petFor && !this.lookTarget && !this.idleGlance && this.photoLook === null && this.activeEmote === 'normal';
+      && !this.petFor && !this.lookTarget && !this.idleGlance && this.photoLook === null && this.activeEmote === 'normal'
+      && !this.umbrellaShare;
     if (restless) {
       this.idleFor += dt;
       if (!this.fidget && this.idleFor >= this.fidgetWait) this.startFidget();
@@ -1064,13 +1241,14 @@ export class StudioCharacter {
         this.setFace(k > .3 && k < .75 ? 'gonyani-glance-right' : 'gonyani-normal');
       }
     } else if (pose === 'peek') {
-      // 井戸のふちに前足をかけて、のぞきこむ。
+      // 井戸のふちは頭の下より高いので、前足をかけて体を持ちあげ、ふちの上から頭を出してのぞきこむ。
       const lean = this.activity.lean ?? 1;
-      bodyPitch = .42 * lean;
-      headPitch = .32 * lean;
+      bodyY = PEEK_LIFT * lean;
+      bodyPitch = PEEK_PITCH * lean;
+      headPitch = PEEK_HEAD * lean;
       armLP = armRP = -1.45 * lean;
       armLZ = -.32; armRZ = .32;
-      footLP = footRP = .12 * lean;
+      footLP = footRP = .45 * lean;
       earLFlap = earRFlap = .28 * lean;
       tailWag = Math.sin(t * 1.4) * .3;
     } else if (pose === 'push') {
@@ -1091,7 +1269,7 @@ export class StudioCharacter {
       bodyPitch = -.085 + .05 * tug;
       headPitch = .1 - .08 * tug;
       armRP = -1.22 - .5 * tug;
-      armRZ = .08;
+      armRZ = .08 + .38 * tug;
       armLP = -.95 - .3 * tug;
       armLZ = .1;
       footLP = footRP = -1.08;
@@ -1104,8 +1282,8 @@ export class StudioCharacter {
       const kick = this.activity.kick ?? 0;
       bodyY = -.13;
       bodyPitch = this.activity.tilt ?? 0;
-      armLP = armRP = -2.7;
-      armLZ = -.17; armRZ = .17;
+      armLP = armRP = -2.55;
+      armLZ = -.55; armRZ = .55;
       footLP = footRP = -1.36 + .42 * kick;
       footSpread = .03;
       footLift = .02;
@@ -1189,7 +1367,7 @@ export class StudioCharacter {
       armLZ = -.12;
       armRZ = .12;
       footLP = footRP = .1;
-      headPitch = -.06;
+      headPitch = -.42;
       tailPitch = -.35;
       tailWag = Math.sin(age * 3) * .15;
       earLFlap = earRFlap = -.1;
@@ -1201,6 +1379,7 @@ export class StudioCharacter {
       armLP = armRP = -2.45;
       armLZ = -.6;
       armRZ = .6;
+      earLFlap = earRFlap = BOXHEAD_EAR;
       footLP = -step * .5;
       footRP = step * .5;
       bodyRoll = step * .08;
@@ -1226,7 +1405,10 @@ export class StudioCharacter {
       }
       if (chew) {
         headPitch += Math.sin(this.activity.t * 14) * .04;
-        armLP = armRP = -1.35;
+        // 両手でおいもを口もとへ。枝の先のおいもは手に持ちかえる。
+        armLP = armRP = -1.5;
+        armLZ = .5; armRZ = -.5;
+        this.holdStickFood();
       }
       tailWag = Math.sin(t * 1.6) * .3;
     } else if (pose === 'pawshake') {
@@ -1243,7 +1425,8 @@ export class StudioCharacter {
 
     // 雨の日のゴニャニは、手があいている姿勢の間だけかさをさす。
     const holdUmbrella = this.rain && this.isGonyani && !this.sheltered && !isStudioMode && qb < .5
-      && UMBRELLA_POSES.has(pose) && !(pose === 'fidget' && this.fidget?.type === 'yawn');
+      && UMBRELLA_POSES.has(pose) && !(pose === 'fidget' && (this.fidget?.type === 'yawn'
+        || (this.fidget?.type === 'groom' && this.umbrellaSideGoal > 0)));
     this.umbrellaHold += ((holdUmbrella ? 1 : 0) - this.umbrellaHold) * Math.min(1, dt * 6);
     if (!holdUmbrella && this.umbrellaHold < .004) this.umbrellaHold = 0;
     if (this.umbrellaHold > 0) {
@@ -1290,7 +1473,7 @@ export class StudioCharacter {
     // Apply Bipedal limbs
     this.armLPivot.rotation.set(armLP, 0, armLZ);
     this.armRPivot.rotation.set(armRP, 0, armRZ);
-    this.updateUmbrella(dt);
+    this.updateUmbrella(dt, moving);
     const footX = (this.isGonyani ? 1.8 : 2.14) * S + footSpread;
     this.footLPivot.position.set(-footX, 4.4 * S + footLift, 1.8 * S + footForward);
     this.footRPivot.position.set(footX, 4.4 * S + footLift, 1.8 * S + footForward);
@@ -1443,7 +1626,9 @@ export class StudioCharacter {
       return target;
     }
     this.headPivot.updateWorldMatrix(true, false);
-    return this.headPivot.localToWorld(target.set(0, (HEAD_LOCAL_CY + HEAD_RY * .97) * S, .5 * S));
+    // ゴニャニの頭は上が平たく低い。ガナディと同じ高さだと、とまったものが頭から浮いてしまう。
+    const crown = this.isGonyani ? 9.9 : HEAD_RY * .97;
+    return this.headPivot.localToWorld(target.set(0, (HEAD_LOCAL_CY + crown) * S, .5 * S));
   }
 
   getHeadTopWorldPos(target) {

@@ -3,7 +3,7 @@ import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
 import { playSfx } from '../audio.js?v=12';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { SWING, buildWoodland } from './woodland.js?v=7';
+import { SWING, buildWoodland } from './woodland.js?v=11';
 import { buildPlaza } from './plaza.js?v=10';
 import { resolveGroundContact } from './physics.js?v=21';
 import { createSnowfall } from './snowfall.js?v=1';
@@ -13,7 +13,7 @@ import { createCritters } from './critters.js?v=9';
 import { createTreasures } from './treasures.js?v=2';
 import { ISLET, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
 import { createRain } from './rain.js?v=1';
-import { createRainCritters } from './rain-critters.js?v=1';
+import { createRainCritters } from './rain-critters.js?v=4';
 import { createChunkParticles, createGlowParticles } from './particles.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
