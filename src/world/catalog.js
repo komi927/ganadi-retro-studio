@@ -3,12 +3,16 @@ export const PLAYS = [
   { id: 'butterfly', icon: '🦋', name: 'ちょうちょ', hint: '花のそばで、しばらくじっとしてみよう' },
   { id: 'sparrow', icon: '🐦', name: 'すずめ', hint: '芝生のすずめに近づいてみよう' },
   { id: 'firefly', icon: '✨', name: 'ホタル', hint: '夕方の水辺で、じっとしてみよう' },
+  { id: 'fireflyHand', icon: '🫶', name: 'ホタルを手のひらに', hint: 'ホタルが寄ってきたら、そっとすくってみよう' },
   { id: 'echo', icon: '🪣', name: '井戸のこだま', hint: '青屋根の井戸をのぞいてみよう' },
   { id: 'apple', icon: '🍎', name: 'りんごがおちた', hint: '果樹園の木をゆらしてみよう' },
   { id: 'tentNap', icon: '⛺', name: 'テントでひと休み', hint: '森のテントで休むと、時間が進む' },
   { id: 'swing', icon: '🌳', name: 'ぶらんこ', hint: '大きな木のぶらんこに乗ってみよう' },
   { id: 'swingJump', icon: '💫', name: 'ぶらんこジャンプ', hint: 'ぶらんこを大きくこいで、勢いよくとびおりよう' },
   { id: 'fishing', icon: '🎣', name: 'はじめてのつり', hint: '池の桟橋で、つりをしてみよう' },
+  { id: 'perfectCatch', icon: '✨', name: 'きれいに つりあげた', hint: '糸をちょうどいい張りに保って、つりあげよう' },
+  { id: 'nightFishing', icon: '🌙', name: '夜づり', hint: '夜の池で、つりをしてみよう' },
+  { id: 'iceFishing', icon: '❄️', name: 'ワカサギつり', hint: '雪の日に、凍った池の穴でつってみよう' },
   { id: 'stones', icon: '🪨', name: '飛び石わたり', hint: '池の飛び石をわたって、小島へ' },
   { id: 'splash', icon: '💦', name: 'ぽちゃん', hint: '…池に落ちても、ぶるぶるすれば大丈夫' },
   { id: 'skate', icon: '⛸️', name: 'こおった池', hint: '雪の日は池が凍る。上をすべってみよう' },
@@ -23,7 +27,7 @@ export const PLAYS = [
   { id: 'sharedNap', icon: '💤', name: 'いっしょにおひるね', hint: '相方のそばで「おひるね」' },
   { id: 'photo', icon: '📸', name: '記念写真', hint: '「撮影」でゴンニョンイに撮ってもらおう' },
   { id: 'snowman', icon: '⛄', name: 'ゆきガナディ', hint: '雪の日に、雪玉を転がして大きくしよう' },
-  { id: 'napHunt', icon: '🔎', name: 'かくれんぼ', hint: '広場メニューの「かくれんぼ」で見つけよう' },
+  { id: 'napHunt', icon: '🔎', name: 'かくれんぼ', hint: '広場の立て札で、かくれんぼをしよう' },
   // 雨の日
   { id: 'puddle', icon: '🌧️', name: 'みずたまり ぴちゃぴちゃ', hint: 'ガナディで、雨の日の水たまりをふんでみよう' },
   { id: 'puddleHop', icon: '💧', name: 'みずたまりを ぴょん', hint: 'ゴニャニで、雨の日の水たまりへ歩いていこう' },
@@ -40,6 +44,10 @@ export const PLAYS = [
   { id: 'scratch', icon: '🪵', name: 'つめとぎ', hint: 'ゴニャニで、木の幹のそばに行ってみよう' },
   { id: 'campfire', icon: '🔥', name: 'たき火', hint: '池の東のたき火で、ひと休みしよう' },
   { id: 'yakiimo', icon: '🍠', name: 'やきいも', hint: 'ほって見つけたおいもを、たき火で焼こう' },
+  // 夜と明け方
+  { id: 'shootingStar', icon: '🌠', name: '流れ星におねがい', hint: '晴れた夜、果樹園の南の原っぱのシートで星を見よう' },
+  { id: 'owl', icon: '🦉', name: 'フクロウとごあいさつ', hint: '夜の大きな木を見上げると、だれかいるかも' },
+  { id: 'dew', icon: '💧', name: 'あさつゆのきらきら', hint: '明け方の花畑で、光るしずくをさがそう（テントで夜に寝ると明け方に起きる）' },
 ];
 
 export const FINDS = [
@@ -57,6 +65,7 @@ export const FINDS = [
   { id: 'marble', icon: '🔮', name: 'ビー玉' },
   { id: 'coin', icon: '🪙', name: 'むかしのコイン' },
   { id: 'letter', icon: '💌', name: 'びんの手紙' },
+  { id: 'owlFeather', icon: '🪶', name: 'フクロウの羽根' },
 ];
 
 // 土の中から出てくる「びんの手紙」。だれが書いたのかは、わからない。
@@ -69,16 +78,64 @@ export const LETTERS = [
   'たき火で焼いたおいもは、はんぶんこがいちばん。',
   '雪の日の池は、つるつるすべるらしい。',
   '段ボールを見ると、入りたくなる子がいるみたい。',
+  '夜のぶらんこの木には、ものしりなお客さんが来るらしい。',
+  '月の明るい夜、池の奥に銀色の影を見たよ。',
+  '明け方の花畑には、朝日をとじこめたしずくがあるんだって。',
 ];
 
-// 大きさは cm。weight が大きいほどよくつれる。
+// 大きさは cm。weight が大きいほどよくつれる（時間帯と天気で fishWeight が変える）。
+// band は泳いでいる深さ（near＝手前の浅いところ、mid＝まん中、far＝奥の深いところ）。
+// style はやりとりの動き方（fishing.js の STYLES）。shape は水面に見える影の形。
+// hint は、まだつれていない魚のあそび帳の手がかり。
 export const FISH = [
-  { id: 'medaka', icon: '🐟', name: 'メダカ', min: 3, max: 4, weight: 26, color: '#C9C2A2' },
-  { id: 'funa', icon: '🐟', name: 'フナ', min: 12, max: 24, weight: 24, color: '#9DA87F' },
-  { id: 'goldfish', icon: '🐠', name: '金魚', min: 6, max: 12, weight: 13, color: '#F0743F' },
-  { id: 'trout', icon: '🐠', name: 'ニジマス', min: 20, max: 38, weight: 12, color: '#B9B7C4' },
-  { id: 'koi', icon: '🎏', name: 'コイ', min: 30, max: 62, weight: 10, color: '#F2EDE4' },
-  { id: 'catfish', icon: '🐟', name: 'ナマズ', min: 35, max: 58, weight: 6, color: '#6E6A62' },
-  { id: 'goldenKoi', icon: '✨', name: '金色のコイ', min: 48, max: 75, weight: 1.6, color: '#F4C64A' },
-  { id: 'boot', icon: '👢', name: '長ぐつ', min: 0, max: 0, weight: 7, color: '#5E6E8C' },
+  { id: 'medaka', icon: '🐟', name: 'メダカ', min: 3, max: 4, weight: 24, color: '#C9C2A2',
+    band: 'near', style: 'tiny', shape: 'tiny', hint: '浅いところで、ちいさな影をねらってみよう' },
+  { id: 'funa', icon: '🐟', name: 'フナ', min: 12, max: 24, weight: 22, ice: 16, color: '#9DA87F',
+    band: 'mid', style: 'gentle', shape: 'fish', hint: '池のまん中あたりを、のんびり泳いでいるよ' },
+  { id: 'goldfish', icon: '🐠', name: '金魚', min: 6, max: 12, weight: 14, color: '#F59A3C', shadow: '#5E2A24',
+    band: 'near', style: 'gentle', shape: 'fish', hint: '明るい時間の浅いところに、赤い影が見えるかも' },
+  { id: 'tanago', icon: '🐟', name: 'タナゴ', min: 5, max: 9, weight: 14, color: '#D7B9C9', glow: '#F2E6FF', glowAmp: .55,
+    band: 'near', style: 'tiny', shape: 'tiny', hint: '明け方の池で、小さくきらめく影をさがそう' },
+  { id: 'crayfish', icon: '🦞', name: 'ザリガニ', min: 8, max: 14, weight: 16, color: '#D9533F',
+    band: 'near', style: 'heavy', shape: 'claw', hint: '雨の日の岸ぎわに、ひそんでいるかも' },
+  { id: 'turtle', icon: '🐢', name: 'ちいさなカメ', min: 10, max: 18, weight: 5, color: '#6F9C5C',
+    band: 'near', style: 'heavy', shape: 'round', hint: 'よく晴れた昼、浅いところをのぞいてみよう' },
+  { id: 'trout', icon: '🐠', name: 'ニジマス', min: 20, max: 38, weight: 11, ice: 14, color: '#B9B7C4',
+    band: 'mid', style: 'jump', shape: 'fish', hint: '雨あがりに、にじが出たら池へ行ってみよう' },
+  { id: 'koi', icon: '🎏', name: 'コイ', min: 30, max: 62, weight: 10, color: '#E46A4E',
+    band: 'far', style: 'tricky', shape: 'fish', hint: '池の深いところに、大きな影が泳いでいるよ' },
+  { id: 'catfish', icon: '🐟', name: 'ナマズ', min: 35, max: 58, weight: 8, color: '#6E6A62',
+    band: 'far', style: 'heavy', shape: 'whisker', hint: '夕方から夜、それか雨の日の深いところにいるよ' },
+  { id: 'eel', icon: '🐟', name: 'ウナギ', min: 40, max: 72, weight: 10, color: '#545A63',
+    band: 'mid', style: 'dash', shape: 'long', hint: '夜の池に、細長い影が出るみたい' },
+  { id: 'wakasagi', icon: '🐟', name: 'ワカサギ', min: 7, max: 13, weight: 0, ice: 60, color: '#CBD8DE',
+    band: 'ice', style: 'tiny', shape: 'tiny', hint: '雪の日に、凍った池の穴から糸をたらしてみよう' },
+  { id: 'goldenKoi', icon: '✨', name: '金色のコイ', min: 48, max: 75, weight: 1.8, color: '#F4C64A',
+    band: 'far', style: 'tricky', shape: 'fish', glow: '#FFD45C', hint: '夕焼けの池の深いところで、まぶしい影が光るらしい' },
+  { id: 'silverKoi', icon: '🌙', name: '銀色のコイ', min: 48, max: 76, weight: 2, color: '#E8EDF4',
+    band: 'far', style: 'tricky', shape: 'fish', glow: '#DCE8FF', hint: '月が出た静かな夜、深いところに銀の影が泳ぐんだって' },
+  { id: 'boot', icon: '👢', name: '長ぐつ', min: 0, max: 0, weight: 6, ice: 8, color: '#5E6E8C',
+    band: 'near', style: 'deadweight', shape: 'still', hint: '…ときどき、魚じゃないものもかかるみたい' },
 ];
+
+// いまの時間帯と天気での、つれやすさ。
+// phase: 'day' | 'evening' | 'night' | 'dawn'。ice は雪の日の、凍った池の穴づり。
+export function fishWeight(fish, { phase = 'day', rain = false, rainbow = false, ice = false } = {}) {
+  if (ice) return fish.ice || 0;
+  let w = fish.weight;
+  const sunny = !rain;
+  const bright = phase === 'day' || phase === 'evening';
+  switch (fish.id) {
+    case 'goldfish': w *= bright ? (sunny ? 1.3 : .7) : 0; break;
+    case 'tanago': w *= (phase === 'dawn' ? 1 : .2) * (rainbow ? 1.5 : 1); break;
+    case 'crayfish': w *= rain ? 1 : .15; break;
+    case 'turtle': w *= sunny && bright ? 1 : 0; break;
+    case 'trout': w *= (phase === 'day' || phase === 'dawn' ? 1 : phase === 'evening' ? .5 : 0) * (rainbow ? 3 : 1); break;
+    case 'catfish': w *= rain || phase === 'night' ? 2.5 : phase === 'evening' ? 1.5 : .15; break;
+    case 'eel': w *= phase === 'night' ? (rain ? 1.8 : 1) : 0; break;
+    case 'goldenKoi': w *= sunny && bright ? (phase === 'evening' ? 2.5 : 1) : 0; break;
+    case 'silverKoi': w *= sunny && phase === 'night' ? 1 : 0; break;
+    default: break;
+  }
+  return w;
+}

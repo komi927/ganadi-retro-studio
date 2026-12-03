@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=12';
+import { playSfx } from '../audio.js?v=13';
 
 // 低いもの（h: 上面の高さ）は、足がその高さまで上がっていれば横にぶつからない。
 // noStand のもの（ふたの開いた箱など）は、上を飛びこえられるが上には立てない。

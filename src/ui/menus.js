@@ -159,6 +159,6 @@ export function createMenus(viewport, { releaseInputs, onLayoutChange }) {
   return {
     get clean() { return clean; },
     get plazaOpen() { return !plazaMenu.hidden; },
-    syncLayout, setFormMenu, setWorld, handleKey,
+    syncLayout, setFormMenu, setWorld, handleKey, closePopovers,
   };
 }

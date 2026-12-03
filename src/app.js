@@ -2,34 +2,35 @@ import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
 import {
   playSfx, setAudioEnabled, setAudioScene, setBgmEnabled, setCampfireSound, setRainSound, toggleAudio, toggleBgm,
-} from './audio.js?v=12';
+} from './audio.js?v=13';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=28';
+import { StudioCharacter } from './characters/character.js?v=29';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=14';
-import { createWorld } from './world/scene.js?v=40';
+import { createWorld } from './world/scene.js?v=41';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
-import { createNapHunt } from './world/nap-hunt.js?v=21';
-import { createMeadowPlay } from './world/meadow-play.js?v=12';
+import { createNapHunt } from './world/nap-hunt.js?v=22';
+import { createMeadowPlay } from './world/meadow-play.js?v=13';
 import { createRainPlay } from './world/rain-play.js?v=6';
-import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt } from './world/daytime.js?v=1';
+import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt, phaseAt } from './world/daytime.js?v=2';
 import { createHabitPlay } from './world/habit-play.js?v=9';
+import { createNightPlay } from './world/night-play.js?v=1';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
-import { createNotebook } from './ui/notebook.js?v=2';
+import { createNotebook } from './ui/notebook.js?v=3';
 import { createFootprints } from './world/footprints.js?v=12';
-import { createWorldInteractions, movePlayer, resolveGroundContact, updateCrowd } from './world/physics.js?v=21';
+import { createWorldInteractions, movePlayer, resolveGroundContact, updateCrowd } from './world/physics.js?v=22';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
 import { canShareImages, shareImage } from './export/share.js?v=1';
 import { createPrefsStore } from './prefs.js?v=5';
-import { bindControls } from './input/controls.js?v=3';
-import { createMenus, isCompactViewport } from './ui/menus.js?v=4';
+import { bindControls } from './input/controls.js?v=4';
+import { createMenus, isCompactViewport } from './ui/menus.js?v=5';
 
 function initApp() {
   const viewportWrap = document.getElementById('viewportWrap');
@@ -61,7 +62,10 @@ function initApp() {
     campfire: (level) => setCampfireSound(level),
     focus(focus) {
       plazaState.focus = focus;
-      if (!focus) return;
+      if (!focus) {
+        appState.minPitchDeg = undefined;
+        return;
+      }
       appState.autoRotate = false;
       document.getElementById('chkAutoRot').checked = false;
       framePlazaFocus();
@@ -73,6 +77,10 @@ function initApp() {
     setEvening: (evening) => setEvening(evening),
     get evening() { return appState.evening; },
     get night() { return appState.night; },
+    // いまの時間帯（'day' | 'evening' | 'night' | 'dawn'）。つれる魚や夜の遊びが変わる。
+    get phase() { return phaseAt(clock).id; },
+    get clock() { return clock; },
+    get rainbow() { return world.rainbowShowing; },
     // テントでひと眠り。次の時間帯へ進めて、その名前を返す。
     advanceTime: () => advanceTime(),
     get snow() { return appState.snow; },
@@ -84,10 +92,24 @@ function initApp() {
     },
     sparkle(point) { spawnRiceSparkles({ x: point.x, y: point.y - .7, z: point.z }); },
     drop: (kind, position) => world.treasures.drop(kind, position),
-    caught(fish, size) {
-      const result = notebook.addFish(fish.id, size);
-      showToast(fish.id === 'boot' ? '👢 長ぐつがつれた…' : `${fish.icon} ${fish.name}（${size}cm）がつれた！`);
+    // つれた魚をあそび帳へ。perfect は「きれいに つりあげた」、count はいっぺんにつれた数（ワカサギ）。
+    caught(fish, size, { perfect = false, count = 1 } = {}) {
+      const result = notebook.addFish(fish.id, size, count);
+      let text = `${fish.icon} ${fish.name}（${size}cm）がつれた！`;
+      if (fish.id === 'boot') text = '👢 長ぐつがつれた…';
+      else if (count > 1) text = `${fish.icon} ${fish.name}が${count}ひき いっぺんに！`;
+      else if (perfect) text = `✨ ${fish.name}（${size}cm）を きれいに つりあげた！`;
+      showToast(text);
+      if (result?.best) showToast(`${fish.name}、いちばん大きい記録！`);
+      if (fish.id !== 'boot' && appState.night) stamp('nightFishing');
       return result;
+    },
+    fishCount: (id) => notebook.fishCount(id),
+    fishTotal: () => notebook.fishTotal,
+    // つりの糸の張り（null で消す）。anchor のあたりに出す。
+    fishGauge(data, anchor) {
+      fishGauge.data = data;
+      if (anchor) fishGauge.anchor.copy(anchor);
     },
     release(actor) {
       world.critters.release(actor);
@@ -118,7 +140,9 @@ function initApp() {
   const meadowPlay = createMeadowPlay({ world, effects: playEffects });
   const rainPlay = createRainPlay({ world, effects: playEffects });
   const habitPlay = createHabitPlay({ world, effects: playEffects });
-  const plays = combinePlays([rainPlay, habitPlay, meadowPlay]);
+  // 夜と明け方の遊び（流れ星・ホタル・フクロウ・あさつゆ）。
+  const nightPlay = createNightPlay({ world, effects: playEffects });
+  const plays = combinePlays([rainPlay, habitPlay, meadowPlay, nightPlay]);
 
   // ---- PLAYABLE CHARACTERS & AUTONOMOUS CROWD ----
   const characterAssets = { ganadi: assets, gonyani: buildGonyaniAssets(assets) };
@@ -251,7 +275,7 @@ function initApp() {
     }
     if (toastQueue.includes(msg)) return;
     toastQueue.push(msg);
-    if (toastQueue.length > 2) toastQueue.shift();
+    if (toastQueue.length > 4) toastQueue.shift();
     if (toastQueue.length === 1) setTimeout(flushToast, Math.max(0, wait));
   }
   function flushToast() {
@@ -270,6 +294,26 @@ function initApp() {
       playSfx('stamp');
     }
     return play;
+  }
+
+  // つりの糸の張りメーター。キャラと浮きの間に出す（どの画質でもくっきり見えるよう、画面の上に重ねる）。
+  const fishGaugeEl = document.getElementById('fishGauge');
+  const fishGauge = {
+    data: null, anchor: new THREE.Vector3(), pos: new THREE.Vector3(),
+    needle: fishGaugeEl?.querySelector('.fg-needle'), fill: fishGaugeEl?.querySelector('.fg-fill'),
+  };
+  function renderFishGauge() {
+    if (!fishGaugeEl) return;
+    const { data } = fishGauge;
+    const show = Boolean(data) && appState.mode === 'world';
+    fishGaugeEl.classList.toggle('hidden', !show);
+    if (!show) return;
+    fishGauge.needle.style.left = `${(data.tension * 100).toFixed(1)}%`;
+    fishGauge.fill.style.width = `${(data.progress * 100).toFixed(1)}%`;
+    if (fishGaugeEl.dataset.zone !== data.zone) fishGaugeEl.dataset.zone = data.zone;
+    fishGaugeEl.classList.toggle('warn', Boolean(data.warn));
+    fishGaugeEl.classList.toggle('rough', Boolean(data.rough));
+    projectBubble(fishGaugeEl, fishGauge.pos.copy(fishGauge.anchor));
   }
 
   const pickupEl = document.getElementById('pickupLabel');
@@ -723,6 +767,12 @@ function initApp() {
 
   function framePlazaFocus() {
     const focus = plazaState.focus;
+    appState.minPitchDeg = focus.minPitch;
+    // distance を決めた見せ方（夜空を見上げるなど）は、その距離のまま。
+    if (focus.distance) {
+      appState.distance = focus.distance;
+      return;
+    }
     // Leave room above and below the framed area for the plaza controls.
     const height = graphics.height;
     const top = Math.min(108, height * .25);
@@ -859,10 +909,43 @@ function initApp() {
     const label = meadow ? meadow.label : (labels[action] || '');
     plazaActionButton.classList.toggle('hidden', !action);
     plazaActionButton.classList.toggle('urgent', Boolean(meadow?.urgent));
+    plazaActionButton.classList.toggle('holding', Boolean(meadow?.hold) && actionHeld());
+    // 長押しで遊んでいる間（つり・流れ星）は、スマホの表情バーを閉じてボタンを見せる。
+    if (meadow?.hold && !mobileEmoteBarEl.hidden) menus.closePopovers();
     if (plazaActionButton.textContent !== label) plazaActionButton.textContent = label;
   }
 
+  // アクションボタン（またはEキー）を押しているか。長押しで遊ぶ操作に使う。
+  let actionPointer = null;
+  let actionClickSuppressed = false;
+  // 押した瞬間を、次のフレームまで覚えておく（ごく短いタップでも取りこぼさない）。
+  let actionPressed = false;
+  const takeActionPress = () => {
+    const pressed = actionPressed;
+    actionPressed = false;
+    return pressed;
+  };
+  const actionHeld = () => actionPointer !== null || Boolean(appState.keys.KeyE);
+  // 左右の入力（つりで投げる向きを変える）と、移動の強さ（つりをやめる）。
+  function steerInput() {
+    const k = appState.keys;
+    const x = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    const keyPush = x || k.KeyW || k.KeyS || k.ArrowUp || k.ArrowDown ? 1 : 0;
+    const joy = appState.joy.mag > .12 ? appState.joy : null;
+    return {
+      steer: x || (joy ? clamp(joy.x / (Math.hypot(joy.x, joy.y) || 1), -1, 1) * Math.min(1, joy.mag / .6) : 0),
+      push: keyPush || (joy ? joy.mag : 0),
+    };
+  }
+  function holdActionShown() {
+    return getPlazaAction() === 'meadow' && Boolean(plays.action(player, companion)?.hold);
+  }
+
   function usePlazaAction() {
+    if (holdActionShown()) {
+      actionPressed = true;
+      return;
+    }
     const action = getPlazaAction();
     if (action === 'climb') startBenchClimb();
     else if (action === 'dismount') benchClimb.dismount();
@@ -1167,6 +1250,7 @@ function initApp() {
   let clock = PHASE_CLOCK.day;
   let timeFlows = true;
   let lastDaylight = null;
+  let lastPhaseId = null;
   let clockSaved = 0;
   let weatherTimer = 150 + Math.random() * 120;
   function applyDaylight(force = false) {
@@ -1178,6 +1262,12 @@ function initApp() {
     graphics.setDaylight(isWorld ? light.evening : 0, isWorld ? light.night : 0);
     const late = light.evening > .5 || light.night > .4;
     const dark = light.night > .5;
+    // 時間帯（昼・夕方・夜・明け方）が変わったら、設定のボタンもそろえる。
+    const phaseId = phaseAt(clock).id;
+    if (phaseId !== lastPhaseId) {
+      lastPhaseId = phaseId;
+      syncTimeButtons();
+    }
     if (force || late !== appState.evening || dark !== appState.night) {
       appState.evening = late;
       appState.night = dark;
@@ -1244,7 +1334,7 @@ function initApp() {
     remember({ timeFlows: on });
   }
   function syncTimeButtons() {
-    const id = appState.night ? 'night' : appState.evening ? 'evening' : 'day';
+    const id = phaseAt(clock).id;
     for (const button of document.querySelectorAll('[data-time]')) button.setAttribute('aria-pressed', String(button.dataset.time === id));
   }
 
@@ -1281,7 +1371,35 @@ function initApp() {
   eveningButton?.addEventListener('click', () => setEvening(!appState.evening));
   snowButton?.addEventListener('click', () => { setTimeFlows(false); setSnow(!appState.snow, true); });
   rainButton?.addEventListener('click', () => { setTimeFlows(false); setRain(!appState.rain, true); });
-  plazaActionButton.addEventListener('click', usePlazaAction);
+  plazaActionButton.addEventListener('click', () => {
+    // 長押しの遊び（つりで投げる・巻く）は、押している間の状態で動かす。離したときのクリックは使わない。
+    if (actionClickSuppressed) {
+      actionClickSuppressed = false;
+      return;
+    }
+    usePlazaAction();
+  });
+  plazaActionButton.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    // 長押しの遊びの間は、スマホの長押しメニューや文字選択を出さない。
+    if (holdActionShown()) e.preventDefault();
+    actionPointer = e.pointerId;
+    actionClickSuppressed = holdActionShown();
+    if (actionClickSuppressed) actionPressed = true;
+    try { plazaActionButton.setPointerCapture(e.pointerId); } catch (_) { /* 押している間だけ見る */ }
+  });
+  const releaseActionPointer = (e) => { if (e.pointerId === actionPointer) actionPointer = null; };
+  plazaActionButton.addEventListener('pointerup', releaseActionPointer);
+  plazaActionButton.addEventListener('pointercancel', releaseActionPointer);
+  plazaActionButton.addEventListener('lostpointercapture', releaseActionPointer);
+  plazaActionButton.addEventListener('contextmenu', (e) => e.preventDefault());
+  const forgetActionPress = () => {
+    actionPointer = null;
+    actionPressed = false;
+    actionClickSuppressed = false;
+  };
+  window.addEventListener('blur', forgetActionPress);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) forgetActionPress(); });
   document.getElementById('btnPet').addEventListener('click', () => petActor(player));
   scenePhotoButton.addEventListener('click', () => {
     if (appState.mode === 'world' && canPreviewPhoto) startBenchPhoto();
@@ -1769,7 +1887,7 @@ function initApp() {
       }
       plays.update(dt, player, companion, {
         moving, staged: climbing || nuzzling || photographing || snackTime.active, playing: plays.holdsPlayer,
-        sharing: rainPlay.sharing,
+        sharing: rainPlay.sharing, held: actionHeld(), pressed: takeActionPress(), ...steerInput(),
       });
       // 遊びが終わったあとに姿勢が残っていたら、歩き出した時点で戻す。
       if (moving && player.activity && !plays.holdsPlayer) player.setActivity(null);
@@ -1832,6 +1950,8 @@ function initApp() {
       focus.z += (companion.pos.z - player.pos.z) * .5;
     }
     camTarget.lerp(focus, Math.min(1, dt * 8));
+    // 遊びの外では、カメラが下からあおったまま（地面の下）にならないようにもどす。
+    if (!plazaState.focus && appState.targetPitchDeg === null && appState.pitchDeg < 6) appState.targetPitchDeg = 12;
 
     const yawRad = appState.yawDeg * RAD;
     const pitchRad = appState.pitchDeg * RAD;
@@ -1853,6 +1973,7 @@ function initApp() {
         projectBubble(speechBubbleEl, player.getHeadTopWorldPos(_projVec));
       }
     }
+    renderFishGauge();
     if (pickupTimer > 0) {
       pickupTimer -= dt;
       if (pickupTimer <= 0) {

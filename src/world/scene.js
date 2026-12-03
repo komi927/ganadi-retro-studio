@@ -1,16 +1,16 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
-import { playSfx } from '../audio.js?v=12';
+import { playSfx } from '../audio.js?v=13';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { SWING, buildWoodland, placePoint } from './woodland.js?v=11';
 import { buildPlaza } from './plaza.js?v=10';
-import { resolveGroundContact } from './physics.js?v=21';
+import { resolveGroundContact } from './physics.js?v=22';
 import { applyGlowBlending, createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
 import { NIGHT_SHADOW, groundShadowHex, nightSkyColors, rainSkyColors, skyColors } from './atmosphere.js?v=3';
-import { createCritters } from './critters.js?v=9';
-import { createTreasures } from './treasures.js?v=2';
+import { createCritters } from './critters.js?v=10';
+import { createTreasures } from './treasures.js?v=3';
 import { ISLET, PIER, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
 import { createRain } from './rain.js?v=1';
 import { createRainCritters } from './rain-critters.js?v=4';
@@ -86,7 +86,8 @@ export function createWorld(worldScene, charScene, mats) {
               float star = step(.9965, h) * smoothstep(.02, .22, direction.y);
               sky = mix(sky, vec3(1.0, .97, .88), star * clear);
             }
-            float md = dot(direction, normalize(vec3(-.5, .42, -.76)));
+            // 月は南東の空（夕日の反対側）。南東のすみのシートから、まっすぐ見上げられる。
+            float md = dot(direction, normalize(vec3(.66, .36, .66)));
             sky += vec3(.12, .13, .2) * clear * smoothstep(.975, .9995, md) * .6;
             sky = mix(sky, vec3(1.0, .97, .86), clear * smoothstep(.99935, .99955, md));
           }
@@ -505,8 +506,11 @@ export function createWorld(worldScene, charScene, mats) {
   const rainbow = { amount: 0, timer: 0 };
 
   const freeCheck = new THREE.Vector3();
+  // 遊びの場所（レジャーシートなど）。ひろいものや土のもこもこを出さない。
+  const keepClear = [];
   function isFree(x, z) {
     if (Math.abs(x) > WORLD_HALF - 1.2 || Math.abs(z) > WORLD_HALF - 1.2 || pondLevel(x, z) < 1.2) return false;
+    if (keepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) return false;
     freeCheck.set(x, 0, z);
     resolveGroundContact(freeCheck, obstacles, .45);
     return Math.hypot(freeCheck.x - x, freeCheck.z - z) < .01;
@@ -830,7 +834,7 @@ export function createWorld(worldScene, charScene, mats) {
   const bowView = new THREE.Vector3(), bowPoint = new THREE.Vector3();
   const world = {
     worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles, ambientGroup, critters, treasures,
-    rain, glow, chunks, rainCritters, trees, isFree, signboard,
+    rain, glow, chunks, rainCritters, trees, isFree, signboard, keepClear,
     // actors: 広場にいる主人公と相方。拾ったものの一覧を返す。
     updateLife(dt, timeSec, actors, player) {
       critters.update(dt, timeSec, actors, player.pos);

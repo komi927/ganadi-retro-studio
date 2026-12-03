@@ -9,7 +9,7 @@ import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materi
 // 遊びの最中のしぐさは、4足歩きでも2足の体で見せる。
 const ACTIVITY_POSES = new Set([
   'peek', 'push', 'fish', 'swing', 'bonk', 'swat', 'shake',
-  'dig', 'startle', 'scratch', 'boxhead', 'logsit', 'roast', 'pawshake', 'showFish',
+  'dig', 'startle', 'scratch', 'boxhead', 'logsit', 'roast', 'pawshake', 'showFish', 'nightSit', 'dewPeek',
 ]);
 const BIPED_POSES = new Set(['sit', 'bow', 'perch', 'cheek', ...ACTIVITY_POSES]);
 const BREATH_LIFE = 1.15;
@@ -1266,10 +1266,15 @@ export class StudioCharacter {
       tailWag = Math.sin(t * 2) * .3;
     } else if (pose === 'fish') {
       // 桟橋に座って、右手でさおを持つ。魚がかかると腕が上がる。
+      // pull：糸が張るほど体をそらしてふんばる。perk：浮きが沈んだ瞬間、耳がぴんと立つ。
+      // fall：糸が切れた。ガナディはしりもち、ゴニャニは耳をふせて水面をじっと見る。
       const tug = this.activity.tug ?? 0;
+      const pull = this.activity.pull ?? 0;
+      const perk = this.activity.perk ?? 0;
+      const fall = this.activity.fall ?? 0;
       bodyY = -.096;
-      bodyPitch = -.085 + .05 * tug;
-      headPitch = .1 - .08 * tug;
+      bodyPitch = -.085 + .05 * tug - .1 * pull;
+      headPitch = .1 - .08 * tug - .07 * perk;
       armRP = -1.22 - .5 * tug;
       armRZ = .08 + .38 * tug;
       armLP = -.95 - .3 * tug;
@@ -1279,6 +1284,25 @@ export class StudioCharacter {
       footForward = .19;
       footLift = .016;
       tailWag = Math.sin(t * (1.2 + tug * 3)) * (.3 + .2 * tug);
+      earLFlap = earRFlap = -.3 * perk;
+      if (fall > 0) {
+        const k = Math.min(1, fall * 1.6);
+        if (this.isGonyani) {
+          earLFlap = earRFlap = .45 * k;
+          headPitch += .14 * k;
+          tailPitch = -.2 * k;
+          this.setFace('gonyani-stare');
+        } else {
+          bodyPitch -= .42 * k;
+          bodyY -= .03 * k;
+          headPitch -= .12 * k;
+          armLP += (-2.3 - armLP) * k;
+          armRP += (-2.3 - armRP) * k;
+          footLP = footRP = -1.08 - .5 * k;
+          earLFlap = earRFlap = .3 * k;
+          this.setFace('du');
+        }
+      }
     } else if (pose === 'swing') {
       // ぶらんこの綱を両手で持ち、こぐたびに足を伸ばす。
       const kick = this.activity.kick ?? 0;
@@ -1392,9 +1416,11 @@ export class StudioCharacter {
         tailPitch = -.3;
         this.setFace('du');
       } else if (!boot) {
+        // きれいに つりあげたときは、しっぽをふわりと大きく揺らす。
+        const proud = this.activity.perfect;
         headPitch = .2;
-        tailWag = Math.sin(age * 5) * .35;
-        earLFlap = earRFlap = -.08;
+        tailWag = Math.sin(age * (proud ? 2.6 : 5)) * (proud ? .7 : .35);
+        earLFlap = earRFlap = proud ? -.16 : -.08;
         this.setFace('gonyani-stare');
       } else {
         headYaw = .55;
@@ -1402,6 +1428,44 @@ export class StudioCharacter {
         earLFlap = earRFlap = -.3;
         this.setFace('gonyani-wary');
       }
+    } else if (pose === 'nightSit') {
+      // 夜の遊び：座って空を見上げる（up）、両手を合わせておねがい（wish）、
+      // すくったホタルを手の中に見る（cup）、鼻先にとまったホタルを見る（nose）。
+      const a = this.activity;
+      const up = a.up ?? 0, wish = a.wish ?? 0, cup = a.cup ?? 0, nose = a.nose ?? 0;
+      bodyY = -.096;
+      bodyPitch = -.085 - .14 * up + .16 * cup;
+      headPitch = .075 - .48 * up + .32 * cup + .26 * nose + .16 * wish * up;
+      armLP = armRP = -.42 + .62 * up * (1 - wish) - 1.25 * wish - .8 * cup;
+      armLZ = -.12 - .16 * up * (1 - wish) + .72 * wish + .6 * cup;
+      armRZ = -armLZ;
+      footLP = footRP = -1.08;
+      footSpread = .053;
+      footForward = .19;
+      footLift = .016;
+      tailWag = Math.sin(t * 1.1) * .22;
+      earLFlap = earRFlap = .04 * Math.sin(t) - .1 * nose;
+      if (wish > .5) this.setFace(this.isGonyani ? 'gonyani-sleep' : 'sleep');
+      else if (nose > .5 && !this.isGonyani) this.setFace('happy');
+      else if (cup > .5 && this.isGonyani) this.setFace('gonyani-stare');
+    } else if (pose === 'dewPeek') {
+      // 葉っぱのしずくを、かがんでのぞきこむ。ゴニャニは前足でちょいっとつつき（poke）、
+      // ガナディは鼻を近づけてくんくんする（sniff）。
+      const a = this.activity;
+      const lean = a.lean ?? 0, poke = a.poke ?? 0, sniff = a.sniff ?? 0;
+      bodyY = -.05 * lean;
+      bodyPitch = .3 * lean + .06 * sniff;
+      headPitch = .42 * lean + .1 * sniff + Math.sin(t * 26) * .02 * sniff;
+      armLP = armRP = -.5 * lean;
+      armLZ = -.2; armRZ = .2;
+      if (poke > 0) {
+        armRP = -.5 * lean - .9 * poke;
+        armRZ = .2 - .15 * poke;
+      }
+      footLP = footRP = .25 * lean;
+      earLFlap = earRFlap = .18 * lean;
+      tailWag = Math.sin(t * (this.isGonyani ? 3 : 9)) * (this.isGonyani ? .25 : .45);
+      if (this.isGonyani && lean > .5) this.setFace('gonyani-stare');
     } else if (pose === 'boxhead') {
       // 頭にはまった段ボールを両手で持って、よたよた歩く。
       const age = this.activity.t;
@@ -1657,6 +1721,12 @@ export class StudioCharacter {
     target.set(.6 * S, -6.6 * S, .9 * S);
     this.armRPivot.localToWorld(target);
     return target.add(pawL).multiplyScalar(.5);
+  }
+
+  // 鼻先（顔の前）。ホタルがとまるところ。
+  getNoseWorldPos(target) {
+    this.headPivot.updateWorldMatrix(true, false);
+    return this.headPivot.localToWorld(target.set(0, (HEAD_LOCAL_CY - 4.5) * S, 14.6 * S));
   }
 
   getHeadCrownWorldPos(target) {

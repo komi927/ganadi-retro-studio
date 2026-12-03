@@ -44,10 +44,11 @@ export function phaseAt(clock) {
 }
 
 // その時間帯らしい色になりきったところの時刻（テントで寝たあと・手動で決めたとき）。
+// 明け方は、空が色づいてきたところで起きる（朝つゆは朝のはじめまで残る）。
 export const PHASE_CLOCK = { day: 40, evening: 505, night: 665, dawn: 905 };
 
-// テントでひと眠りしたあとの時間帯。昼→夕方、夕方→夜、夜と明け方→朝。
+// テントでひと眠りしたあとの時間帯。昼→夕方→夜→明け方→朝。
 export function afterNap(clock) {
   const { id } = phaseAt(clock);
-  return id === 'day' ? 'evening' : id === 'evening' ? 'night' : 'day';
+  return { day: 'evening', evening: 'night', night: 'dawn', dawn: 'day' }[id] || 'day';
 }
