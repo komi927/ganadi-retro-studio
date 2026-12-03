@@ -17,8 +17,8 @@ const turnTo = (from, to) => euclideanModulo(to - from + Math.PI, Math.PI * 2) -
 // 星を見るレジャーシート。広場の外の、南東のすみの原っぱ。広場に背を向け、月の出る南東の空を見上げる。
 const BLANKET = { x: 16.6, z: 17.2 };
 const SKY_YAW = Math.PI / 4;
-// 二匹の間（頭がぶつからない幅）。
-const SIT_GAP = .8;
+// 二匹の間。頭は横に大きいので、ほかの遊びと同じく頭の中心どうしを 1.6m 以上あける（シートの幅は 2.1m）。
+const SIT_GAP = 1.8;
 // 朝つゆが残っている時間（朝のはじめ、時計の秒）。
 const MORNING_END = 150;
 // あさつゆが光る花畑。
@@ -388,8 +388,8 @@ export function createNightPlay({ world, effects }) {
     // 二匹の後ろ 3.4m・高さ 0.55m から、夜空を見上げる（二匹の頭が画面の下に入る）。
     // 二匹は空の下に小さく。月は少し右の空に見える。
     const ahead = new THREE.Vector3(BLANKET.x + Math.sin(SKY_YAW) * 3, 3.95, BLANKET.z + Math.cos(SKY_YAW) * 3);
-    effects.focus({ point: ahead, distance: 10.5, companion: null, minPitch: -26 }, null);
-    effects.turnCamera(THREE.MathUtils.radToDeg(SKY_YAW + Math.PI) + 8, -18);
+    effects.focus({ point: ahead, distance: 10.5, companion: null, minPitch: -20 }, null);
+    effects.turnCamera(THREE.MathUtils.radToDeg(SKY_YAW + Math.PI) + 4, -18);
     if (!starsShown++) effects.toast('流れ星が流れたら「おねがいする」');
   }
 

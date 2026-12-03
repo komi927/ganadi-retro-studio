@@ -1,5 +1,7 @@
 import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
+// カメラが下がってよい高さ（これより下は地面の中）。
+const CAMERA_MIN_Y = .35;
 import {
   playSfx, setAudioEnabled, setAudioScene, setBgmEnabled, setCampfireSound, setRainSound, toggleAudio, toggleBgm,
 } from './audio.js?v=13';
@@ -18,7 +20,7 @@ import { createMeadowPlay } from './world/meadow-play.js?v=13';
 import { createRainPlay } from './world/rain-play.js?v=6';
 import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt, phaseAt } from './world/daytime.js?v=2';
 import { createHabitPlay } from './world/habit-play.js?v=9';
-import { createNightPlay } from './world/night-play.js?v=1';
+import { createNightPlay } from './world/night-play.js?v=2';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=3';
@@ -1961,6 +1963,8 @@ function initApp() {
       camTarget.y + Math.sin(pitchRad) * appState.distance,
       camTarget.z + Math.cos(yawRad) * horiz
     );
+    // どんな角度・距離でも、カメラは地面の下に入らない（夜空を見上げてズームアウトしたときなど）。
+    if (camera.position.y < CAMERA_MIN_Y) camera.position.y = CAMERA_MIN_Y;
     camera.lookAt(camTarget);
     camera.updateMatrixWorld();
 
