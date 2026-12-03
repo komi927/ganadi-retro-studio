@@ -5,18 +5,19 @@ import {
 } from './audio.js?v=12';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=25';
+import { StudioCharacter } from './characters/character.js?v=28';
 import { globalRenderUniforms } from './graphics/materials.js';
-import { createRenderPipeline } from './graphics/renderer.js?v=11';
-import { createWorld } from './world/scene.js?v=36';
+import { createRenderPipeline } from './graphics/renderer.js?v=14';
+import { createWorld } from './world/scene.js?v=40';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
 import { createNapHunt } from './world/nap-hunt.js?v=21';
-import { createMeadowPlay } from './world/meadow-play.js?v=9';
+import { createMeadowPlay } from './world/meadow-play.js?v=12';
 import { createRainPlay } from './world/rain-play.js?v=6';
-import { createHabitPlay } from './world/habit-play.js?v=8';
+import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt } from './world/daytime.js?v=1';
+import { createHabitPlay } from './world/habit-play.js?v=9';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=2';
@@ -26,9 +27,9 @@ import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
 import { canShareImages, shareImage } from './export/share.js?v=1';
-import { createPrefsStore } from './prefs.js?v=3';
+import { createPrefsStore } from './prefs.js?v=5';
 import { bindControls } from './input/controls.js?v=3';
-import { createMenus, isCompactViewport } from './ui/menus.js?v=2';
+import { createMenus, isCompactViewport } from './ui/menus.js?v=4';
 
 function initApp() {
   const viewportWrap = document.getElementById('viewportWrap');
@@ -71,6 +72,9 @@ function initApp() {
     },
     setEvening: (evening) => setEvening(evening),
     get evening() { return appState.evening; },
+    get night() { return appState.night; },
+    // テントでひと眠り。次の時間帯へ進めて、その名前を返す。
+    advanceTime: () => advanceTime(),
     get snow() { return appState.snow; },
     setFade(amount) {
       const fade = document.getElementById('sceneFade');
@@ -164,6 +168,7 @@ function initApp() {
   const appState = {
     mode: 'world', // 'world' | 'studio'
     evening: false,
+    night: false,
     snow: false,
     rain: false,
     styleMode: 'lowpoly', // 'lowpoly' | 'ps1' | 'smooth'
@@ -574,7 +579,8 @@ function initApp() {
     dismissCompanion();
     const character = player.isGonyani ? CHARACTERS.ganadi : CHARACTERS.gonyani;
     companion = new StudioCharacter(character, characterAssets[character.id], worldScene, charScene, false, appState.styleMode);
-    companion.evening = appState.evening;
+    companion.evening = appState.evening && !appState.night;
+    companion.night = appState.night;
     companion.snow = appState.snow;
     companion.rain = appState.rain;
     companion.pos.copy(position);
@@ -582,7 +588,6 @@ function initApp() {
     companion.fidgetsEnabled = appState.mode === 'world';
     companion.setVisible(appState.mode === 'world');
     companion.updateAnimation(0, 0, false, false);
-    companionButton.textContent = '🐾 相方を帰す';
     companionButton.setAttribute('aria-pressed', 'true');
     updateStatus();
   }
@@ -602,7 +607,6 @@ function initApp() {
     companion = null;
     companionBeat = null;
     if (plazaReply?.speaker === 'companion') setPlazaReply(null);
-    companionButton.textContent = '🐾 相方を呼ぶ';
     companionButton.setAttribute('aria-pressed', 'false');
     updateStatus();
   }
@@ -833,6 +837,9 @@ function initApp() {
     const snowball = player.onGround && world.snowballReady(player.pos)
       ? Math.hypot(player.pos.x - ballPos.x, player.pos.z - ballPos.z) - ballRadius : Infinity;
     if (snackDistance <= 1.95 && snackDistance - .9 <= snowball) return 'snack';
+    // 広場の前の看板を調べると、かくれんぼが始まる。
+    const sign = world.signboard;
+    if (player.onGround && Math.hypot(player.pos.x - sign.x, player.pos.z - sign.z) < 1.7) return 'napHunt';
     if (snowball < Infinity) return 'snowman';
     // 井戸・果樹園・テント・ぶらんこ・桟橋・箱・たき火などでは、その場所の遊びを先に出す。
     if (plays.action(player, companion)) return 'meadow';
@@ -846,6 +853,7 @@ function initApp() {
     const labels = {
       climb: 'のぼる', dismount: 'おりる',
       snack: snackActions[plazaState.snack], cheek: 'ほっぺを寄せる', snowman: '⛄ 雪だるまにする',
+      napHunt: '🔎 かくれんぼをする',
     };
     const meadow = action === 'meadow' ? plays.action(player, companion) : null;
     const label = meadow ? meadow.label : (labels[action] || '');
@@ -861,6 +869,7 @@ function initApp() {
     else if (action === 'snack') serveSnack();
     else if (action === 'cheek') startCheekNuzzle();
     else if (action === 'snowman') buildSnowman();
+    else if (action === 'napHunt') napHunt.start();
     else if (action === 'meadow') plays.use(player, companion);
     syncPlazaAction();
   }
@@ -930,7 +939,8 @@ function initApp() {
       : ['normal', 'happy', 'hug', 'du', 'fierce', 'angel', 'devil', 'rose'];
     for (let i = 0; i < num; i++) {
       const npc = new StudioCharacter(character, characterAssets[character.id], worldScene, charScene, false, appState.styleMode);
-      npc.evening = appState.evening;
+      npc.evening = appState.evening && !appState.night;
+      npc.night = appState.night;
       npc.snow = appState.snow;
       npc.rain = appState.rain;
       const ang = Math.random() * Math.PI * 2;
@@ -1049,7 +1059,7 @@ function initApp() {
     scenePhotoButton.title = residentTakesPhoto ? 'ゴンニョンイに撮ってもらう' : '今の画面を背景ごとPNGで保存';
     viewportWrap.classList.toggle('world-mode', isWorld);
     world.setMode(mode);
-    graphics.setEvening(isWorld && appState.evening);
+    applyDaylight(true);
     setRainSound(isWorld && appState.rain);
     syncAudioScene();
     footprints.setVisible(isWorld);
@@ -1109,7 +1119,6 @@ function initApp() {
     player.setWireframe(appState.wireframeOn);
   });
 
-  document.getElementById('btnQuickSpawn').addEventListener('click', () => spawnCrowd(5));
   document.getElementById('btnSpawn5').addEventListener('click', () => spawnCrowd(5));
   document.getElementById('btnClearCrowd').addEventListener('click', clearCrowd);
   companionButton.addEventListener('click', () => {
@@ -1120,15 +1129,22 @@ function initApp() {
       createCompanion(companionSpot(new THREE.Vector3()));
       fitCompanionView();
     }
+    remember({ companion: Boolean(companion) });
     syncPlazaAction();
   });
+  // 時間と天気を手動で決める（設定の中）。決めたら自然に変わるのは止める。
+  document.getElementById('chkTimeFlows')?.addEventListener('change', (e) => setTimeFlows(e.target.checked));
+  for (const button of document.querySelectorAll('[data-time]')) {
+    button.addEventListener('click', () => {
+      setTimeFlows(false);
+      setTimeOfDay(button.dataset.time);
+    });
+  }
   document.getElementById('btnNotebook')?.addEventListener('click', () => {
     releaseHeldControls();
     playSfx('page');
     notebook.open();
   });
-  document.getElementById('btnVisitBench').addEventListener('click', () => visitPlazaSpot('bench'));
-  document.getElementById('btnVisitSnack').addEventListener('click', () => visitPlazaSpot('snack'));
   function allActors() {
     return [...Object.values(players), companion, ...crowd].filter(Boolean);
   }
@@ -1138,6 +1154,7 @@ function initApp() {
     setAudioScene({
       mode: appState.mode,
       evening: appState.evening,
+      night: appState.night,
       snow: appState.snow,
       rain: appState.rain,
       napHunt: napHuntPlaying,
@@ -1145,14 +1162,90 @@ function initApp() {
     });
   }
 
+  // ---- 一日の時間の流れ ----
+  // 昼→夕方→夜→明け方→昼…と、広場にいる間ゆっくり進む。テントで寝ると次の時間帯へ。
+  let clock = PHASE_CLOCK.day;
+  let timeFlows = true;
+  let lastDaylight = null;
+  let clockSaved = 0;
+  let weatherTimer = 150 + Math.random() * 120;
+  function applyDaylight(force = false) {
+    const light = daylightAt(clock);
+    if (!force && lastDaylight && Math.abs(light.evening - lastDaylight.evening) < .003 && Math.abs(light.night - lastDaylight.night) < .003) return;
+    lastDaylight = light;
+    const isWorld = appState.mode === 'world';
+    world.setDaylight(light.evening, light.night);
+    graphics.setDaylight(isWorld ? light.evening : 0, isWorld ? light.night : 0);
+    const late = light.evening > .5 || light.night > .4;
+    const dark = light.night > .5;
+    if (force || late !== appState.evening || dark !== appState.night) {
+      appState.evening = late;
+      appState.night = dark;
+      eveningButton?.setAttribute('aria-pressed', String(late && !dark));
+      for (const actor of allActors()) {
+        actor.evening = late && !dark;
+        actor.night = dark;
+      }
+      syncTimeButtons();
+      syncAudioScene();
+    }
+  }
+  function setClock(value) {
+    clock = ((value % DAY_LENGTH) + DAY_LENGTH) % DAY_LENGTH;
+    applyDaylight(true);
+    remember({ clock: Math.round(clock) });
+  }
+  // 手動で決めるとき（設定・テスト用）。
   function setEvening(evening) {
-    appState.evening = evening;
-    eveningButton?.setAttribute('aria-pressed', String(evening));
-    world.setWeather({ evening });
-    graphics.setEvening(appState.mode === 'world' && evening);
-    for (const actor of allActors()) actor.evening = evening;
-    remember({ evening });
-    syncAudioScene();
+    setClock(evening ? PHASE_CLOCK.evening : PHASE_CLOCK.day);
+  }
+  function setTimeOfDay(id) {
+    setClock(PHASE_CLOCK[id] ?? PHASE_CLOCK.day);
+  }
+  // テントでひと眠り：次の時間帯へ。起きたら天気が変わっていることもある（雪は寝ているあいだにだけ変わる）。
+  function advanceTime() {
+    const next = afterNap(clock);
+    setClock(PHASE_CLOCK[next]);
+    if (timeFlows) {
+      if (appState.snow) {
+        if (Math.random() < .45) setSnow(false);
+      } else if (Math.random() < (next === 'day' ? .22 : .14)) {
+        setSnow(true);
+      } else if (appState.rain ? Math.random() < .5 : Math.random() < .2) {
+        setRain(!appState.rain);
+      }
+      weatherTimer = 150 + Math.random() * 150;
+    }
+    return next;
+  }
+  // 広場にいる間、時間を進める。雨はときどき降りだして、しばらくするとやむ。
+  function updateDaytime(dt) {
+    if (appState.mode !== 'world' || napHunt.active) return;
+    if (timeFlows) {
+      clock = (clock + dt) % DAY_LENGTH;
+      clockSaved += dt;
+      if (clockSaved > 15) {
+        clockSaved = 0;
+        remember({ clock: Math.round(clock) });
+      }
+      weatherTimer -= dt;
+      if (weatherTimer <= 0) {
+        weatherTimer = (appState.rain ? 160 : 200) + Math.random() * 160;
+        if (appState.rain) setRain(false, true);
+        else if (!appState.snow && Math.random() < .38) setRain(true, true);
+      }
+    }
+    applyDaylight();
+  }
+  function setTimeFlows(on) {
+    timeFlows = on;
+    const box = document.getElementById('chkTimeFlows');
+    if (box) box.checked = on;
+    remember({ timeFlows: on });
+  }
+  function syncTimeButtons() {
+    const id = appState.night ? 'night' : appState.evening ? 'evening' : 'day';
+    for (const button of document.querySelectorAll('[data-time]')) button.setAttribute('aria-pressed', String(button.dataset.time === id));
   }
 
   function setSnow(snow, notify = false) {
@@ -1186,8 +1279,8 @@ function initApp() {
   }
 
   eveningButton?.addEventListener('click', () => setEvening(!appState.evening));
-  snowButton?.addEventListener('click', () => setSnow(!appState.snow, true));
-  rainButton?.addEventListener('click', () => setRain(!appState.rain, true));
+  snowButton?.addEventListener('click', () => { setTimeFlows(false); setSnow(!appState.snow, true); });
+  rainButton?.addEventListener('click', () => { setTimeFlows(false); setRain(!appState.rain, true); });
   plazaActionButton.addEventListener('click', usePlazaAction);
   document.getElementById('btnPet').addEventListener('click', () => petActor(player));
   scenePhotoButton.addEventListener('click', () => {
@@ -1451,7 +1544,7 @@ function initApp() {
     plazaActors: () => [player, companion, ...crowd].filter(actor => actor?.root.visible),
     createActor: id => new StudioCharacter(CHARACTERS[id], characterAssets[id], worldScene, charScene, false, appState.styleMode),
   });
-  document.getElementById('btnNapHunt').addEventListener('click', () => napHunt.start());
+
 
   // Orientation & mobile browser dynamic toolbar resize handling
   let orientTimer = null;
@@ -1601,6 +1694,7 @@ function initApp() {
   }
 
   function updateSimulation(dt, timeSec) {
+    updateDaytime(dt);
     if (napHunt.active) {
       napHunt.update(dt);
       return;
@@ -1675,6 +1769,7 @@ function initApp() {
       }
       plays.update(dt, player, companion, {
         moving, staged: climbing || nuzzling || photographing || snackTime.active, playing: plays.holdsPlayer,
+        sharing: rainPlay.sharing,
       });
       // 遊びが終わったあとに姿勢が残っていたら、歩き出した時点で戻す。
       if (moving && player.activity && !plays.holdsPlayer) player.setActivity(null);
@@ -1816,15 +1911,20 @@ function initApp() {
   }
   if (typeof prefs.virtualPad === 'boolean') appState.showVirtualPad = prefs.virtualPad;
   if (prefs.character) selectCharacter(prefs.character);
-  if (prefs.evening) setEvening(true);
+  if (typeof prefs.timeFlows === 'boolean') setTimeFlows(prefs.timeFlows);
+  if (typeof prefs.clock === 'number') clock = prefs.clock;
+  else if (prefs.evening) clock = PHASE_CLOCK.evening;
+  applyDaylight(true);
   if (prefs.snow) setSnow(true);
   else if (prefs.rain) setRain(true);
+  // 相方は最初からいっしょに歩いている（設定でひとりにもできる）。
+  if (prefs.companion !== false && !companion) createCompanion(companionSpot(new THREE.Vector3()));
   menus.syncLayout();
   switchMode(appState.mode);
   setSnackStage(0);
   if (new URLSearchParams(location.search).get('play') === 'nap') napHunt.start();
   // はじめて来た人に、遊びの探し方をひとことだけ伝える。
-  else if (notebook.empty) setTimeout(() => showToast('📒 広場のあちこちに、ちいさな遊びがあるよ（記録は広場メニューの「あそび帳」）'), 2600);
+  else if (notebook.empty) setTimeout(() => showToast('📒 広場のあちこちに、ちいさな遊びがあるよ（記録は「あそび帳」）'), 2600);
   requestAnimationFrame(animate);
 }
 

@@ -59,6 +59,7 @@ export function createRenderPipeline(viewportWrap, canvas) {
       uOutlineOn:    { value: 0.0 },
       uOutlineColor: { value: new THREE.Vector3(0.133, 0.145, 0.196) }, // #222532
       uEvening:      { value: 0.0 },
+      uNight:        { value: 0.0 },
       uRain:         { value: 0.0 },
     },
     vertexShader: `
@@ -75,6 +76,7 @@ export function createRenderPipeline(viewportWrap, canvas) {
       uniform float uOutlineOn;
       uniform vec3 uOutlineColor;
       uniform float uEvening;
+      uniform float uNight;
       uniform float uRain;
       varying vec2 vUv;
 
@@ -94,7 +96,11 @@ export function createRenderPipeline(viewportWrap, canvas) {
         vec3 rainy = mix(color, vec3(dot(color, vec3(.299, .587, .114))), .2) * vec3(.93, .96, 1.0);
         color = mix(color, rainy, uRain);
         vec3 evening = color * vec3(1.01, 0.92, 0.89) + vec3(0.032, 0.012, 0.027);
-        gl_FragColor = vec4(mix(color, evening, uEvening), 1.0);
+        color = mix(color, evening, uEvening);
+        // 夜は青く沈む。明るいところ（明かり・たき火）は少し残して、ぼんやり光って見えるようにする。
+        float bright = smoothstep(.62, .95, max(color.r, max(color.g, color.b)));
+        vec3 night = mix(color * vec3(.54, .6, .82) + vec3(.012, .016, .04), color * vec3(.92, .86, .8), bright * .55);
+        gl_FragColor = vec4(mix(color, night, uNight), 1.0);
       }
     `,
     depthTest: false,
@@ -220,6 +226,12 @@ export function createRenderPipeline(viewportWrap, canvas) {
     },
     setEvening(enabled) {
       compositeMat.uniforms.uEvening.value = enabled ? 1 : 0;
+      compositeMat.uniforms.uNight.value = 0;
+    },
+    // 一日の明るさ。evening は夕焼けの色、night は夜の暗さ（どちらも 0〜1）。
+    setDaylight(evening, night) {
+      compositeMat.uniforms.uEvening.value = evening;
+      compositeMat.uniforms.uNight.value = night;
     },
     // amount は 0〜1。雨が強くなるにつれて少しずつくすませる。
     setRain(amount) {

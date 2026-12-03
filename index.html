@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles/app.css?v=12" />
+  <link rel="stylesheet" href="./styles/app.css?v=14" />
   <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
   <link rel="stylesheet" href="./styles/meadow.css?v=2" />
 </head>
@@ -63,17 +63,10 @@
       </div>
 
       <div id="plazaTools" hidden>
-        <button id="btnPlazaMenu" type="button" class="pixel-btn glass-panel rounded-xl px-2.5 text-xs font-extrabold" aria-controls="worldStops" aria-expanded="false">広場メニュー</button>
-        <div id="worldStops" class="glass-panel pixel-card rounded-xl p-1.5" role="group" aria-label="広場メニュー" hidden>
-          <button id="btnNapHunt" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🔎 かくれんぼで遊ぶ</button>
+        <!-- 時間・天気・相方はゲームの中で変わる。広場のボタンは、あそび帳だけ。 -->
+        <button id="btnPlazaMenu" type="button" class="pixel-btn glass-panel rounded-xl px-2.5 text-xs font-extrabold" aria-controls="worldStops" aria-expanded="false">📒 あそび帳</button>
+        <div id="worldStops" class="glass-panel pixel-card rounded-xl p-1.5" role="group" aria-label="広場" hidden>
           <button id="btnNotebook" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">📒 あそび帳</button>
-          <button id="btnCompanion" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🐾 相方を呼ぶ</button>
-          <button id="btnVisitBench" type="button" aria-label="ゴンニョンイのベンチへ" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🪑 ベンチへ</button>
-          <button id="btnVisitSnack" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">🍰 おやつ台へ</button>
-          <button id="btnEvening" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">🌆 夕方</button>
-          <button id="btnSnow" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">❄️ 雪</button>
-          <button id="btnRain" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold" aria-pressed="false">☔ 雨</button>
-          <button id="btnQuickSpawn" type="button" class="character-btn rounded-lg px-2.5 text-xs font-extrabold">✨ ＋5体</button>
         </div>
       </div>
 
@@ -258,12 +251,31 @@
         </div>
       </div>
 
+      <!-- 時間と天気（ふだんは自然に変わる。写真などで決めたいときに） -->
+      <div id="timePanel" class="bg-indigo-50/90 border-2 border-[#222532] rounded-2xl p-2.5 space-y-1.5">
+        <div class="text-[11px] font-extrabold text-[#222532]">🌤 時間と天気</div>
+        <label class="flex items-center gap-1.5 bg-white border-2 border-[#222532] rounded-xl py-1 px-2 cursor-pointer text-[11px] font-extrabold">
+          <input id="chkTimeFlows" type="checkbox" checked class="accent-[#222532] w-3.5 h-3.5" />
+          <span>時間と天気が自然に変わる</span>
+        </label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-time="day" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="true">☀️ 昼</button>
+          <button type="button" data-time="evening" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">🌆 夕方</button>
+          <button type="button" data-time="night" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">🌙 夜</button>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnRain" type="button" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">☔ 雨</button>
+          <button id="btnSnow" type="button" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">❄️ 雪</button>
+        </div>
+      </div>
+
       <!-- Crowd Spawner (World Mode) -->
       <div id="crowdPanel" class="bg-amber-50/90 border-2 border-[#222532] rounded-2xl p-2.5">
         <div class="flex items-center justify-between mb-1.5">
           <span class="text-[11px] font-extrabold text-[#222532]">🏃 みんなで遊ぶ</span>
           <span id="crowdCountBadge" class="mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#222532]/30 font-bold">1体</span>
         </div>
+        <button id="btnCompanion" type="button" class="w-full mb-1.5 pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="true">🐾 相方といっしょ</button>
         <div class="grid grid-cols-3 gap-1.5">
           <button id="btnSpawn5" class="col-span-2 pixel-btn bg-[#ffd166] hover:bg-[#ffca4f] text-[#222532] rounded-xl py-1.5 text-xs font-extrabold">
             ✨ +5体 増殖
@@ -361,6 +373,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=49"></script>
+  <script type="module" src="./src/app.js?v=55"></script>
 </body>
 </html>

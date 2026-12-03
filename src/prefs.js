@@ -7,7 +7,7 @@ const CHOICES = {
   pixelSize: [512, 320, 256],
   dotScale: [2, 3, 4],
 };
-const FLAGS = ['sound', 'bgm', 'evening', 'snow', 'rain', 'outline', 'virtualPad'];
+const FLAGS = ['sound', 'bgm', 'evening', 'snow', 'rain', 'outline', 'virtualPad', 'timeFlows', 'companion'];
 
 export function loadPrefs() {
   let saved = {};
@@ -21,6 +21,8 @@ export function loadPrefs() {
   for (const key of FLAGS) {
     if (typeof saved[key] === 'boolean') prefs[key] = saved[key];
   }
+  // 一日の時刻（秒）。
+  if (Number.isFinite(saved.clock) && saved.clock >= 0) prefs.clock = saved.clock;
   return prefs;
 }
 

@@ -196,7 +196,9 @@ body {
 #worldStops button.hidden {
   display: none;
 }
-#worldStops button[aria-pressed="true"] {
+#worldStops button[aria-pressed="true"],
+#timePanel button[aria-pressed="true"],
+#btnCompanion[aria-pressed="true"] {
   background: #222532;
   color: white;
 }

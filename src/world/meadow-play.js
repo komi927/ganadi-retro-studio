@@ -444,7 +444,7 @@ export function createMeadowPlay({ world, effects }) {
   function startTent(player, companion) {
     prepare(player);
     prepare(companion);
-    current = { id: 'tent', t: 0, step: 0, wasEvening: effects.evening };
+    current = { id: 'tent', t: 0, step: 0, after: null };
     effects.focus({
       point: tentDoor.at(0, 1.1),
       companion: tentDoor.outB.clone(),
@@ -468,7 +468,7 @@ export function createMeadowPlay({ world, effects }) {
         }
       }],
       [1.5, () => say(player, player.isGonyani ? '…' : 'デュ…', 1.4)],
-      [3.25, () => effects.setEvening(!c.wasEvening)],
+      [3.25, () => { c.after = effects.advanceTime(); }],
       [3.65, () => {
         placeActor(player, tentDoor.outA.x, tentDoor.outA.z, tent.yaw);
         player.setEmote('normal');
@@ -480,7 +480,7 @@ export function createMeadowPlay({ world, effects }) {
       [4.5, () => {
         player.playFidget('yawn');
         companion?.playFidget(companion.isGonyani ? 'groom' : 'yawn');
-        effects.toast(c.wasEvening ? '☀️ ひと眠りしたら、朝になっていた' : '🌆 ひと眠りしたら、夕方になっていた');
+        effects.toast({ evening: '🌆 ひと眠りしたら、夕方になっていた', night: '🌙 ひと眠りしたら、夜になっていた' }[c.after] || '☀️ ひと眠りしたら、朝になっていた');
         effects.stamp('tentNap');
       }],
     ];
