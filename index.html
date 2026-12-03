@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles/app.css?v=14" />
+  <link rel="stylesheet" href="./styles/app.css?v=15" />
   <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
   <link rel="stylesheet" href="./styles/meadow.css?v=2" />
 </head>
@@ -27,6 +27,11 @@
     <div id="plazaBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
     <!-- ひろったものを、キャラの頭の上に小さく出す -->
     <div id="pickupLabel" class="pickup-label hidden" aria-live="polite"></div>
+    <!-- つりの糸の張り（左＝ゆるい、まん中の黄色＝ちょうどいい、右＝切れそう）と、寄ってきた分 -->
+    <div id="fishGauge" class="fish-gauge hidden" aria-hidden="true">
+      <div class="fg-bar"><i class="fg-needle"></i></div>
+      <div class="fg-track"><i class="fg-fill"></i></div>
+    </div>
     <!-- テントでひと休みするときの暗転 -->
     <div id="sceneFade" class="hidden" aria-hidden="true"></div>
 
@@ -258,10 +263,11 @@
           <input id="chkTimeFlows" type="checkbox" checked class="accent-[#222532] w-3.5 h-3.5" />
           <span>時間と天気が自然に変わる</span>
         </label>
-        <div class="grid grid-cols-3 gap-1.5">
+        <div class="grid grid-cols-4 gap-1.5">
           <button type="button" data-time="day" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="true">☀️ 昼</button>
           <button type="button" data-time="evening" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">🌆 夕方</button>
           <button type="button" data-time="night" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">🌙 夜</button>
+          <button type="button" data-time="dawn" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">🌅 明け方</button>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           <button id="btnRain" type="button" class="pixel-btn bg-white rounded-xl py-1.5 text-xs font-extrabold" aria-pressed="false">☔ 雨</button>
@@ -373,6 +379,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=55"></script>
+  <script type="module" src="./src/app.js?v=56"></script>
 </body>
 </html>

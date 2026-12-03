@@ -198,7 +198,8 @@ export function bindControls(canvas, appState, actions) {
       appState.targetYawDeg = null;
       appState.targetPitchDeg = null;
       appState.yawDeg = (appState.yawDeg - dx * 0.52 + 360) % 360;
-      appState.pitchDeg = clamp(appState.pitchDeg + dy * 0.34, 6, 68);
+      // 夜空を見上げる遊びの間だけは、下からあおる角度まで回せる。
+      appState.pitchDeg = clamp(appState.pitchDeg + dy * 0.34, appState.minPitchDeg ?? 6, 68);
     } else if (appState.canvasPointers.size >= 2) {
       // 2-finger pinch: smooth zoom in & out
       const curDist = getTwoPointerDist();

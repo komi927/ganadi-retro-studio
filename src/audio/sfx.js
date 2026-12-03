@@ -373,6 +373,61 @@ export function createSfxPlayer(engine) {
         break;
       }
 
+      // つり：巻くたびの小さな音（pitch で高さが上がる）。
+      case 'reel': {
+        engine.playSample('wood1', { when: now, gain: 0.07 * v, rate: 1.7 * p, filterHz: 3400, reverb: 0.04 });
+        playBubbleTone(engine, now, { fromHz: 520 * p, toHz: 610 * p, dur: 0.05, gain: 0.035 * v, type: 'triangle', filterHz: 2400, reverb: 0.06 });
+        break;
+      }
+
+      // つり：浮きが「ずぼっ」と沈む。
+      case 'bite': {
+        const r = (1 + jitter(0.04)) * p;
+        engine.playSample('cork', { when: now, gain: 0.4 * v, rate: 0.7 * r, filterHz: 2200, dur: 0.2, reverb: 0.2 });
+        playBubbleTone(engine, now, { fromHz: 420 * r, midHz: 150 * r, toHz: 260 * r, dur: 0.2, gain: 0.22 * v, type: 'sine', filterHz: 1500, reverb: 0.2 });
+        engine.playSample('puddle', { when: now + 0.03, gain: 0.3 * v, rate: 0.85 * r, reverb: 0.18 });
+        break;
+      }
+
+      // つり：糸が「ぷつん」と切れる。
+      case 'snap': {
+        engine.playSample('wood2', { when: now, gain: 0.2 * v, rate: 1.9 * p, filterHz: 4200, dur: 0.06, reverb: 0.08 });
+        playBubbleTone(engine, now, { fromHz: 1400 * p, toHz: 420 * p, dur: 0.09, gain: 0.07 * v, type: 'triangle', filterHz: 3200, reverb: 0.12 });
+        engine.playNote('marimba', 62 + semi, { when: now + 0.1, gain: 0.18 * v, dur: 0.28, reverb: 0.16 });
+        break;
+      }
+
+      // 夜：流れ星が「きららん…」と流れる。
+      case 'star': {
+        [96, 91, 88, 84].forEach((m, i) => {
+          engine.playNote('glock', m + semi, { when: now + i * 0.07, gain: (0.13 - i * 0.02) * v, pan: 0.3 - i * 0.2, reverb: 0.42 });
+        });
+        engine.playNote('harp', 76 + semi, { when: now + 0.05, gain: 0.1 * v, reverb: 0.4 });
+        break;
+      }
+
+      // 夜：フクロウの「ホー…」。
+      case 'hoot': {
+        playBubbleTone(engine, now, { fromHz: 420 * p, midHz: 440 * p, toHz: 370 * p, dur: 0.34, gain: 0.1 * v, type: 'sine', filterHz: 900, reverb: 0.36 });
+        playBubbleTone(engine, now + 0.46, { fromHz: 390 * p, midHz: 405 * p, toHz: 330 * p, dur: 0.42, gain: 0.085 * v, type: 'sine', filterHz: 850, reverb: 0.4 });
+        break;
+      }
+
+      // 明け方：しずくが鼻にあたって「くしゅん」。
+      case 'sneeze': {
+        playSoftNoise(engine, now, { dur: 0.2, filter: 'bandpass', fromHz: 2600, toHz: 1300, q: 1.1, gain: 0.12 * v, reverb: 0.1 });
+        playBubbleTone(engine, now, { fromHz: 760 * p, toHz: 320 * p, dur: 0.12, gain: 0.06 * v, type: 'triangle', filterHz: 2000, reverb: 0.1 });
+        break;
+      }
+
+      // 明け方：しずくがはじける。
+      case 'dew': {
+        engine.playNote('kalimba', 84 + semi, { when: now, gain: 0.18 * v, reverb: 0.3 });
+        engine.playNote('glock', 91 + semi, { when: now + 0.06, gain: 0.12 * v, reverb: 0.36 });
+        engine.playNote('glock', 96 + semi, { when: now + 0.13, gain: 0.08 * v, reverb: 0.4 });
+        break;
+      }
+
       default: {
         engine.playNote('kalimba', 77 + semi, { when: now, gain: 0.20 * v, dur: 0.18, pan, reverb: 0.16 });
         break;

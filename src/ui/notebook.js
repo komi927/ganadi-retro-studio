@@ -1,4 +1,4 @@
-import { FINDS, FISH, LETTERS, PLAYS } from '../world/catalog.js?v=2';
+import { FINDS, FISH, LETTERS, PLAYS } from '../world/catalog.js?v=3';
 
 const STORAGE_KEY = 'ganadi.notebook.v1';
 
@@ -68,10 +68,11 @@ export function createNotebook() {
       const count = record.finds[id];
       return item(icon, count ? name : '？？？', count ? `${count}こ` : 'どこかに落ちているかも', Boolean(count));
     }));
-    fishList.replaceChildren(...FISH.map(({ id, icon, name, max }) => {
+    // まだつれていない魚は、どこで・いつ会えるかの手がかりを出す。
+    fishList.replaceChildren(...FISH.map(({ id, icon, name, max, hint }) => {
       const entry = record.fish[id];
       const size = entry && max ? `　いちばん大きい ${entry.best}cm` : '';
-      return item(icon, entry ? name : '？？？', entry ? `${entry.count}ひき${size}` : '池でつれるかも', Boolean(entry));
+      return item(icon, entry ? name : '？？？', entry ? `${entry.count}ひき${size}` : (hint || '池でつれるかも'), Boolean(entry));
     }));
     // ほり出した「びんの手紙」は、読んだ順に並べる。
     if (letterList) {
@@ -110,20 +111,22 @@ export function createNotebook() {
       save();
       return { ...find, count: record.finds[id], first: record.finds[id] === 1 };
     },
-    addFish(id, size) {
+    addFish(id, size, count = 1) {
       const fish = FISH.find((entry) => entry.id === id);
       if (!fish) return null;
       const entry = record.fish[id] || { count: 0, best: 0 };
       const best = size > entry.best;
-      entry.count += 1;
+      entry.count += count;
       entry.best = Math.max(entry.best, size);
       record.fish[id] = entry;
       save();
-      return { ...fish, count: entry.count, first: entry.count === 1, best: best && entry.count > 1 };
+      return { ...fish, count: entry.count, first: entry.count === count, best: best && entry.count > count };
     },
+    fishCount(id) { return record.fish[id]?.count || 0; },
+    get fishTotal() { return Object.values(record.fish).reduce((sum, entry) => sum + (entry.count || 0), 0); },
     has(id) { return Boolean(record.plays[id]); },
     count(id) { return record.finds[id] || 0; },
-    // 何通目の手紙か（8通をこえたら、はじめからくり返す）。
+    // 何通目の手紙か（全部読んだら、はじめからくり返す）。
     letter(count) { return LETTERS[(Math.max(1, count) - 1) % LETTERS.length]; },
     get empty() { return !Object.keys(record.plays).length; },
     open() {

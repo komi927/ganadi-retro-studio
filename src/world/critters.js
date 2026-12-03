@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { playSfx } from '../audio.js?v=12';
+import { playSfx } from '../audio.js?v=13';
 import { applyGlowBlending } from './snowfall.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
 
@@ -384,9 +384,14 @@ export function createCritters({ parent, flowerPatches, birdSpots, fireflyZones,
   };
   group.add(flyPoints);
 
+  // まわりに集まっているホタルの数（キャラごと）。夜の遊び（そっとすくう）で使う。
+  let lastGathered = new Map();
   function updateFireflies(dt, time, actors) {
     flyPoints.visible = state.evening;
-    if (!state.evening) return;
+    if (!state.evening) {
+      lastGathered = new Map();
+      return;
+    }
     // じっとしているキャラのまわりに、近くのホタルが集まってくる。
     const calm = actors.filter((actor) => (stillness.get(actor) || 0) > 1.4 && actor.root.visible);
     const gathered = new Map();
@@ -418,6 +423,7 @@ export function createCritters({ parent, flowerPatches, birdSpots, fireflyZones,
     for (const [actor, count] of gathered) {
       if (count >= 5) onEvent?.('firefly', actor);
     }
+    lastGathered = gathered;
   }
 
   function trackStillness(dt, actors) {
@@ -468,6 +474,16 @@ export function createCritters({ parent, flowerPatches, birdSpots, fireflyZones,
       group.visible = visible;
     },
     get butterflies() { return butterflies; },
+    fireflyCount(actor) { return lastGathered.get(actor) || 0; },
+    // いちばん近いホタルの位置（3m より遠ければ null）。
+    nearestFirefly(pos, out) {
+      let best = null, bestD = 3;
+      for (const fly of fireflies) {
+        const d = fly.pos.distanceTo(pos);
+        if (d < bestD) { best = fly; bestD = d; }
+      }
+      return best ? out.copy(best.pos) : null;
+    },
     get flocks() { return flocks; },
     isFree,
   };

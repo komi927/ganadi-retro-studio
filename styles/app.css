@@ -257,6 +257,15 @@ body {
   left: 50%;
   transform: translateX(-50%);
   background: #ffd166;
+  /* 長押しで遊ぶ操作があるので、スマホで文字選択やメニューが出ないようにする */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#btnPlazaAction.holding {
+  transform: translate(-50%, 2px);
+  background: #ffbf3c;
 }
 #mobileEmoteBar:not([hidden]) + #sceneActions :is(#btnPlazaAction, #btnSnackAction) {
   visibility: hidden;
@@ -640,4 +649,79 @@ input[type="range"].ganadi-range::-webkit-slider-thumb {
 }
 .toast-anim {
   animation: floatToast 2.3s ease forwards;
+}
+
+/* つりの糸の張りメーター */
+.fish-gauge {
+  position: absolute;
+  z-index: 19;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 3px;
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, .9);
+  border: 2px solid #222532;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgba(34, 37, 50, .25);
+  transition: box-shadow .15s ease;
+}
+.fish-gauge.hidden {
+  display: none;
+}
+.fg-bar {
+  position: relative;
+  width: 104px;
+  height: 10px;
+  border: 1.5px solid #222532;
+  border-radius: 6px;
+  overflow: hidden;
+  /* ゆるい（青）・ふつう（白）・ちょうどいい（黄）・切れそう（赤） */
+  background: linear-gradient(90deg, #bfe2ff 0 15%, #f3f1ea 15% 45%, #ffe17a 45% 80%, #ff9b8a 80% 100%);
+}
+.fg-needle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #222532;
+}
+.fg-track {
+  position: relative;
+  width: 104px;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(34, 37, 50, .18);
+  overflow: hidden;
+}
+.fg-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #4aa3df;
+}
+.fish-gauge[data-zone="sweet"] {
+  box-shadow: 0 0 0 3px rgba(255, 225, 122, .8), 0 2px 0 rgba(34, 37, 50, .25);
+}
+.fish-gauge.warn .fg-bar {
+  animation: fg-shake .18s linear infinite;
+}
+/* 魚があばれそう・あばれている間は、ふちが波の色になる */
+.fish-gauge.rough {
+  border-color: #3E8FD0;
+  background: rgba(225, 241, 255, .94);
+}
+.clean-view .fish-gauge {
+  display: none;
+}
+@keyframes fg-shake {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fish-gauge.warn .fg-bar {
+    animation: none;
+    outline: 2px solid #ff6b57;
+  }
 }
