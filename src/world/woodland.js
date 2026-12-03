@@ -7,7 +7,7 @@ import { PUDDLES } from './rain.js?v=1';
 // 広場の東、プラザから見える芝生に立つ、ぶらんこの大きな木。
 export const SWING = { x: 9.6, z: 2.4, yaw: 0 };
 // 池の東のほとりのたき火。丸太のベンチは北側にあり、二匹が並んで火を見る。
-export const CAMPFIRE = { x: -9.4, z: 17.4, seatZ: 16.05, seatHalf: 1.15 };
+export const CAMPFIRE = { x: -9.4, z: 17.4, seatZ: 16.05, seatHalf: 1.45 };
 
 // Local +Z faces the plaza. One hiding place uses the landmark itself, the other a nearby prop.
 const landmarks = [
@@ -22,7 +22,7 @@ const landmarks = [
   { id: 'mill', label: '風車', name: '小麦の風車', x: 0, z: 19, clue: '大きな羽根の影が見えるよ。',
     landmarkHide: [.45, -2.05], cover: { kind: 'hay', x: -3.35, z: .35 } },
   { id: 'cushion', label: 'クッション', name: '森のテント', x: -16, z: 10, clue: '布の屋根が風でぱたぱたしてる。',
-    landmarkHide: [.32, -2.05], cover: { kind: 'stone', x: 3.6, z: .50 } },
+    landmarkHide: [.32, -2.5], cover: { kind: 'stone', x: 4.0, z: .50 } },
 ].map(p => ({ ...p, yaw: Math.atan2(-p.x, -p.z) }));
 
 export function placePoint(place, x, z) {
@@ -83,7 +83,7 @@ function paintMeadow(places, palette) {
   // テント脇の道から、池の桟橋へ下りる細い小道。
   const pondPath = new Path2D();
   pondPath.moveTo(-10.9, 11.1);
-  pondPath.quadraticCurveTo(-16.4, 11.6, PIER.x, PIER.z0 - .2);
+  pondPath.quadraticCurveTo(-15.4, 13.2, PIER.x, PIER.z0 - .2);
   for (const [width, color] of [[1.55, palette.edge], [1.35, palette.path]]) {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -104,8 +104,8 @@ function paintMeadow(places, palette) {
   }
   // ぶらんこの下は、こいだ足で芝が少しすり減っている。
   ctx.save();
-  ctx.translate(SWING.x - 1.7, SWING.z);
-  ctx.scale(2.2, 2.6);
+  ctx.translate(SWING.x - 1.85, SWING.z);
+  ctx.scale(2.5, 2.6);
   const worn = ctx.createRadialGradient(0, 0, .1, 0, 0, 1);
   worn.addColorStop(0, `rgba(${palette.worn}, .32)`);
   worn.addColorStop(1, `rgba(${palette.worn}, 0)`);
@@ -186,9 +186,10 @@ export function buildWoodland(parent) {
   let snowiness = 1, bucket = null;
   const rotor = { positions:[], colors:[], snowColors:[] };
   let millHub = new THREE.Vector3(), millYaw = 0;
-  function solid(x,z,w,d,angle=0) {
+  // h を渡したものは低い台で、ジャンプで飛びこえたり上に乗ったりできる。
+  function solid(x,z,w,d,angle=0,h) {
     const loc = placePoint(origin,x,z), yaw = origin.yaw + angle;
-    obstacles.push({ x:loc.x, z:loc.z, hw:w/2, hd:d/2, c:Math.cos(yaw), s:Math.sin(yaw) });
+    obstacles.push({ x:loc.x, z:loc.z, hw:w/2, hd:d/2, c:Math.cos(yaw), s:Math.sin(yaw), h });
   }
   function part(type, paint, x,y,z, w,h,d, rx=0,ry=0,rz=0) {
     const loc = placePoint(origin,x,z); loc.y = y;
@@ -265,7 +266,8 @@ export function buildWoodland(parent) {
     for (const side of [-1,1]) part('barrel','#e4bd84',x+side*length*.5,y,z,.43,.027,.43,0,0,Math.PI/2);
   }
   function buildCover({ kind, x, z }) {
-    solid(x, z, 2.6, 1.28);
+    // 干し草とりんご箱は、ジャンプで上に乗れる高さ。
+    solid(x, z, 2.6, 1.28, 0, { hay: 1.14, appleBin: .98 }[kind]);
     switch (kind) {
       case 'logs':
         for (const [y, dz] of [[.3,-.35], [.3,.3], [.78,-.25], [.78,.25], [1.23,0]]) {
@@ -306,7 +308,7 @@ export function buildWoodland(parent) {
         for (const x of [-1.3,1.3]) part('box',wood,x,1.26,-.4,.17,1.25,.18);
         part('box',honey,0,1.61,-.4,3.4,.44,.14);
         solid(0,0,3.45,1.1);
-        part('hip',wood,2.6,.47,1.5,1.2,.94,1.2); solid(2.6,1.5,1.1,1.1);
+        part('hip',wood,2.6,.47,1.5,1.2,.94,1.2); solid(2.6,1.5,1.1,1.1,0,.94);
         break;
       case 'well':
         // Stone ring with an open, dark-water center.
@@ -365,17 +367,18 @@ export function buildWoodland(parent) {
         origin = p; bucket = null;
         solid(0,0,2.87,2.87); break;
       case 'cushion':
+        // 二匹が並んで横になれる大きさ。屋根は幅 5.1・高さ 3.3。
         sheltered(.65, () => {
-          for(const side of [-1,1]) part('box',side<0?'#d89c54':'#e9b86c',side*.84,1.09,0,2.82,.15,3,0,0,-side*.91);
+          for(const side of [-1,1]) part('box',side<0?'#d89c54':'#e9b86c',side*1.26,1.635,0,4.23,.17,3.75,0,0,-side*.91);
         });
         // The open doorway faces the trail. Both sides of the back canvas can be seen on foot.
-        for (const side of [0, Math.PI]) part('tentEnd', '#ce9758', 0, .12, -1.43, 3.36, 2.08, 1, 0, side);
+        for (const side of [0, Math.PI]) part('tentEnd', '#ce9758', 0, .12, -1.79, 5.04, 3.12, 1, 0, side);
         sheltered(0, () => {
-          part('box','#936044',0,.08,0,3.55,.12,3.1);
-          part('crown','#e29a9d',0,.29,.88,1.43,.53,1.29);
+          part('box','#936044',0,.08,0,5.33,.12,3.88);
+          for (const x of [-.85, .85]) part('crown','#e29a9d',x,.2,.95,1.15,.34,.95);
         });
-        for(const x of [-1.8,1.8]) part('box',wood,x,.28,1.7,.12,.56,.12);
-        solid(0,0,3.5,3.05); break;
+        for(const x of [-2.7,2.7]) part('box',wood,x,.35,2.12,.14,.7,.14);
+        solid(0,0,5.3,3.8); break;
     }
     buildCover(p.cover);
     p.hides = [
@@ -414,7 +417,7 @@ export function buildWoodland(parent) {
     [-23.4, 20.2, .55, .7], [-20.9, 16.4, .7, .5], [-15.3, 16.9, .5, .45],
   ]) {
     part('rock', '#a2aa9b', x, .12, z, sx, .36, sz);
-    obstacles.push({ x, z, r: Math.max(sx, sz) * .5 });
+    obstacles.push({ x, z, r: Math.max(sx, sz) * .5, h: .3 });
   }
   for (const [cx, cz, count] of [[-14.2, 20.2, 5], [-22.7, 21.9, 4], [-19.6, 16.4, 4], [-16.0, 23.1, 3]]) {
     for (let i = 0; i < count; i++) {
@@ -459,11 +462,11 @@ export function buildWoodland(parent) {
   obstacles.push({ x: fire.x, z: fire.z, r: .68 });
   part('barrel', bark, fire.x, .27, fire.seatZ, .54, fire.seatHalf * 2, .54, 0, 0, Math.PI / 2);
   for (const side of [-1, 1]) part('barrel', '#e4bd84', fire.x + side * fire.seatHalf, .27, fire.seatZ, .43, .027, .43, 0, 0, Math.PI / 2);
-  obstacles.push({ x: fire.x, z: fire.seatZ, hw: fire.seatHalf + .05, hd: .3, c: 1, s: 0 });
+  obstacles.push({ x: fire.x, z: fire.seatZ, hw: fire.seatHalf + .05, hd: .3, c: 1, s: 0, h: .54 });
   for (const [dy, dz] of [[.13, -.14], [.13, .14], [.36, 0]]) {
-    part('barrel', bark, fire.x - 2.15, dy, fire.z - .95 + dz, .26, 1.0, .26, 0, .35, Math.PI / 2);
+    part('barrel', bark, fire.x - 2.5, dy, fire.z - .95 + dz, .26, 1.0, .26, 0, .35, Math.PI / 2);
   }
-  obstacles.push({ x: fire.x - 2.15, z: fire.z - .95, r: .5 });
+  obstacles.push({ x: fire.x - 2.5, z: fire.z - .95, r: .5, h: .5 });
 
   const palettes = [];
   for(const {positions,colors,snowColors} of tiles.values()){
@@ -510,7 +513,8 @@ export function buildWoodland(parent) {
   const ropeGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.05, 1, .05).translate(0, -.5, 0), true);
   const seatGeometry = ensureFlatNormalAttribute(new THREE.BoxGeometry(.7, .07, .34), true);
   const ROPE = 2.42;
-  const seats = [-1.05, -2.2].map((along) => {
+  // 二匹が並んで乗っても頭がぶつからない間をあける。
+  const seats = [-1.05, -2.65].map((along) => {
     const hinge = new THREE.Group();
     hinge.position.set(along, 3.24, 0);
     swingPivot.add(hinge);

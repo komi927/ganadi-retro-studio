@@ -1,12 +1,20 @@
+import { THREE } from '../three.js';
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
 import { playSfx } from '../audio.js?v=11';
 
+// 低いもの（h: 上面の高さ）は、足がその高さまで上がっていれば横にぶつからない。
+// noStand のもの（ふたの開いた箱など）は、上を飛びこえられるが上には立てない。
+const STEP_UP = .06;
+const STAND_MARGIN = .18;
+
 // Circle against tree trunks and oriented boxes. Resolve along the closest face
 // when a spawn or an existing saved position starts inside the obstacle.
-export function resolveGroundContact(pos, obstacles, radius = .55, limit = WORLD_HALF - .9) {
+// feet: 足もとの高さ。ジャンプ中や台の上では、低いものの上を通りぬける。
+export function resolveGroundContact(pos, obstacles, radius = .55, limit = WORLD_HALF - .9, feet = 0) {
   pos.x = clamp(pos.x, -limit, limit);
   pos.z = clamp(pos.z, -limit, limit);
   for (const o of obstacles) {
+    if (o.h !== undefined && feet >= o.h - STEP_UP) continue;
     const dx = pos.x - o.x, dz = pos.z - o.z;
     if (o.r !== undefined) {
       const distance = Math.hypot(dx, dz);
@@ -34,21 +42,45 @@ export function resolveGroundContact(pos, obstacles, radius = .55, limit = WORLD
   }
 }
 
+// 足もとより低い台のうち、真下にあるいちばん高いものの上面。なければ地面（0）。
+export function supportHeight(pos, obstacles, feet) {
+  let top = 0;
+  for (const o of obstacles) {
+    if (o.h === undefined || o.noStand || o.h > feet || o.h <= top) continue;
+    const dx = pos.x - o.x, dz = pos.z - o.z;
+    if (o.r !== undefined) {
+      if (Math.hypot(dx, dz) > o.r + STAND_MARGIN) continue;
+    } else {
+      const x = dx * o.c - dz * o.s, z = dx * o.s + dz * o.c;
+      if (Math.abs(x) > o.hw + STAND_MARGIN || Math.abs(z) > o.hd + STAND_MARGIN) continue;
+    }
+    top = o.h;
+  }
+  return top;
+}
+
 export function createWorldInteractions(world, setBubble, onEvent = () => {}) {
   const { obstacles, ballState, cushionState, riceState, spawnRiceSparkles } = world;
 
   function interactWithWorld(ch, dt, isPlayer) {
-    if (!ch.onGround || ch.vel.y !== 0) {
+    // 台の上から歩いて出たら、そこから落ちる。
+    const standing = supportHeight(ch.pos, obstacles, ch.pos.y + .05);
+    if (!ch.onGround || ch.vel.y !== 0 || ch.pos.y > standing + .001) {
+      const before = ch.pos.y;
       ch.vel.y -= 22.0 * dt;
       ch.pos.y += ch.vel.y * dt;
-      if (ch.pos.y <= 0) {
-        ch.pos.y = 0;
+      // 落ちていく途中で、足の下を通った台の上に着地する。
+      const floor = ch.vel.y <= 0 ? supportHeight(ch.pos, obstacles, before + .05) : 0;
+      if (ch.pos.y <= floor) {
+        ch.pos.y = floor;
         ch.vel.y = 0;
         ch.onGround = true;
+      } else {
+        ch.onGround = false;
       }
     }
 
-    resolveGroundContact(ch.pos, obstacles);
+    resolveGroundContact(ch.pos, obstacles, .55, WORLD_HALF - .9, ch.pos.y);
 
     // Bouncy Pink Cushion Trampoline
     const dCush = Math.hypot(ch.pos.x - cushionState.pos.x, ch.pos.z - cushionState.pos.z);
@@ -165,8 +197,11 @@ export function movePlayer(player, appState, dt) {
   return { moving, sprinting };
 }
 
-// 二匹は頭が大きいので、耳まで入れて頭どうしが重ならない距離をあける。
-export const KEEP_APART = 1.5;
+// 二匹は頭が大きいので、足もとの距離ではなく頭の位置で間をあける。歩くと頭が前に出るため。
+// HEAD_GAP は耳まで入れて頭どうしが重ならない距離、FEET_GAP は体どうしの距離。
+export const HEAD_GAP = 1.6;
+const FEET_GAP = 1.15;
+const headAt = new THREE.Vector3();
 
 // pinned: 遊びの途中などで、その場から動かしてはいけないキャラ。
 export function updateCrowd(player, companion, crowd, ballState, interactWithWorld, dt, { pinned = [], obstacles = null } = {}) {
@@ -223,26 +258,38 @@ export function updateCrowd(player, companion, crowd, ballState, interactWithWor
 
   // キャラどうしがすり抜けないように押しあう。主人公は押されず、相手がよける。
   // 遊びで動けない相手には、主人公の方が止められる。どちらも動けないときは遊びの配置にまかせる。
+  const heads = allChars.map((ch) => {
+    if (!ch.headMesh || !ch.root.visible) return { x: 0, z: 0, y: ch.pos.y + 1.5 };
+    ch.root.updateMatrixWorld(true);
+    ch.headMesh.getWorldPosition(headAt);
+    return { x: headAt.x - ch.pos.x, z: headAt.z - ch.pos.z, y: headAt.y };
+  });
   for (let i = 0; i < allChars.length; i++) {
     for (let j = i + 1; j < allChars.length; j++) {
       const a = allChars[i], b = allChars[j];
       // 高さが大きくちがう（ジャンプで飛びこえる、台の上にいる）ときは押さない。
       if (Math.abs(a.pos.y - b.pos.y) > 1.3) continue;
-      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d >= KEEP_APART) continue;
+      const fx = b.pos.x - a.pos.x, fz = b.pos.z - a.pos.z;
+      const feet = Math.hypot(fx, fz);
+      const ha = heads[i], hb = heads[j];
+      const hx = fx + hb.x - ha.x, hz = fz + hb.z - ha.z;
+      const head = Math.abs(ha.y - hb.y) < .9 ? Math.hypot(hx, hz) : Infinity;
+      const headPush = HEAD_GAP - head, feetPush = FEET_GAP - feet;
+      if (headPush <= 0 && feetPush <= 0) continue;
       const aPinned = pinned.includes(a), bPinned = pinned.includes(b);
       if (aPinned && bPinned) continue;
       let shareA = .5;
       if (aPinned || (a === player && !bPinned)) shareA = 0;
       else if (bPinned || b === player) shareA = 1;
-      const nx = d > .001 ? dx / d : 1, nz = d > .001 ? dz / d : 0;
-      const push = KEEP_APART - d;
+      const byHead = headPush >= feetPush;
+      const length = byHead ? head : feet;
+      const nx = length > .001 ? (byHead ? hx : fx) / length : 1, nz = length > .001 ? (byHead ? hz : fz) / length : 0;
+      const push = byHead ? headPush : feetPush;
       a.pos.x -= nx * push * shareA; a.pos.z -= nz * push * shareA;
       b.pos.x += nx * push * (1 - shareA); b.pos.z += nz * push * (1 - shareA);
       if (obstacles) {
-        if (shareA > 0) resolveGroundContact(a.pos, obstacles);
-        if (shareA < 1) resolveGroundContact(b.pos, obstacles);
+        if (shareA > 0) resolveGroundContact(a.pos, obstacles, .55, WORLD_HALF - .9, a.pos.y);
+        if (shareA < 1) resolveGroundContact(b.pos, obstacles, .55, WORLD_HALF - .9, b.pos.y);
       }
     }
   }

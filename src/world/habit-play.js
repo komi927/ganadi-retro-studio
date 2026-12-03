@@ -2,7 +2,7 @@ import { THREE } from '../three.js';
 import { WORLD_HALF } from '../math.js?v=3';
 import { applyGlowBlending } from './snowfall.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
-import { CAMPFIRE, SWING } from './woodland.js?v=6';
+import { CAMPFIRE, SWING } from './woodland.js?v=7';
 import { puddleAt } from './rain.js?v=1';
 import { pickClearYaw } from './camera-view.js?v=1';
 
@@ -26,6 +26,8 @@ const BOX_SIZE = { w: 1.56, d: 1.3, h: .64 };
 const BOX_SINK = -.12;
 // 丸太に腰かけたときの高さ。
 const SEAT_Y = .38;
+// 丸太に並んで座る二匹の間。頭どうしが重ならないようにあける。
+const SEAT_SPREAD = .88;
 
 // ほって見つかるもの。キャラによって、見つけやすいものが少しちがう。
 const DIG_FINDS = {
@@ -110,7 +112,8 @@ export function createHabitPlay({ world, effects }) {
   boxGroup.position.set(BOX.x, 0, BOX.z);
   boxGroup.rotation.y = BOX.yaw;
   world.worldPropsGroup.add(boxGroup);
-  world.obstacles.push({ x: BOX.x, z: BOX.z, hw: BOX_SIZE.w / 2 + .02, hd: BOX_SIZE.d / 2 + .02, c: Math.cos(BOX.yaw), s: Math.sin(BOX.yaw) });
+  // 箱はジャンプで飛びこえられる。ふたが開いているので上には立てない。
+  world.obstacles.push({ x: BOX.x, z: BOX.z, hw: BOX_SIZE.w / 2 + .02, hd: BOX_SIZE.d / 2 + .02, c: Math.cos(BOX.yaw), s: Math.sin(BOX.yaw), h: BOX_SIZE.h, noStand: true });
   const boxHome = new THREE.Vector3(BOX.x, 0, BOX.z);
   const boxState = { mode: 'home', squash: 0, flight: null };
 
@@ -770,7 +773,7 @@ export function createHabitPlay({ world, effects }) {
   const fireState = { amount: 0, lit: false, offTimer: 0, spark: 0, crackle: .5 };
 
   function seatPoint(side) {
-    return new THREE.Vector3(fire.x + side * .56, SEAT_Y, fire.seatZ);
+    return new THREE.Vector3(fire.x + side * SEAT_SPREAD, SEAT_Y, fire.seatZ);
   }
 
   function nearFire(pos) {
@@ -794,7 +797,7 @@ export function createHabitPlay({ world, effects }) {
     effects.focus({
       point: new THREE.Vector3(fire.x, 0, (fire.z + fire.seatZ) / 2 - .15),
       companion: companion ? seatPoint(1) : null,
-      width: 4.4, height: 3.2, centerY: 1.0,
+      width: 4.9, height: 3.2, centerY: 1.0,
     });
     effects.turnCamera(14, 15);
     if (current.phase === 'fizzle') {
@@ -1380,7 +1383,7 @@ export function createHabitPlay({ world, effects }) {
       for (const [actor, side] of [[player, -1], [companion, 1]]) {
         if (!actor) continue;
         if (actor.activity && ['logsit', 'roast'].includes(actor.activity.pose)) actor.setActivity(null);
-        if (actor.pos.y > .1 || Math.abs(actor.pos.z - fire.seatZ) < .5) placeActor(actor, fire.x + side * .6, fire.seatZ - .95, Math.PI);
+        if (actor.pos.y > .1 || Math.abs(actor.pos.z - fire.seatZ) < .5) placeActor(actor, fire.x + side * SEAT_SPREAD, fire.seatZ - .95, Math.PI);
       }
       fireState.offTimer = 50;
     }

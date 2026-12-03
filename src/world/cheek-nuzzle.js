@@ -2,7 +2,8 @@ import { THREE } from '../three.js';
 
 const { lerp, smoothstep, euclideanModulo } = THREE.MathUtils;
 const REACH = 2.55;
-const CONTACT_DISTANCE = 1.53;
+// 頬をくっつけたときに、頭どうしが少しだけふれる距離。
+const CONTACT_DISTANCE = 1.76;
 const REPLY_AT = .94;
 const RELEASE_AT = 2.30;
 const END_AT = 2.88;

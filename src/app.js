@@ -5,23 +5,23 @@ import {
 } from './audio.js?v=11';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=17';
+import { StudioCharacter } from './characters/character.js?v=18';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=11';
-import { createWorld } from './world/scene.js?v=23';
+import { createWorld } from './world/scene.js?v=30';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
-import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=3';
+import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
-import { createNapHunt } from './world/nap-hunt.js?v=12';
-import { createMeadowPlay } from './world/meadow-play.js?v=2';
-import { createRainPlay } from './world/rain-play.js?v=1';
-import { createHabitPlay } from './world/habit-play.js?v=2';
+import { createNapHunt } from './world/nap-hunt.js?v=20';
+import { createMeadowPlay } from './world/meadow-play.js?v=3';
+import { createRainPlay } from './world/rain-play.js?v=2';
+import { createHabitPlay } from './world/habit-play.js?v=3';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=2';
 import { createFootprints } from './world/footprints.js?v=12';
-import { createWorldInteractions, movePlayer, updateCrowd } from './world/physics.js?v=12';
+import { createWorldInteractions, movePlayer, resolveGroundContact, updateCrowd } from './world/physics.js?v=20';
 import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
@@ -624,8 +624,9 @@ function initApp() {
     if (goal) return target.copy(goal);
     const angle = appState.yawDeg * RAD;
     const edge = WORLD_HALF - 1.25;
-    const dx = -Math.cos(angle) * 1.58;
-    const dz = Math.sin(angle) * 1.58;
+    // 頭どうしがぶつからない間（HEAD_GAP）より少し外に立つ。
+    const dx = -Math.cos(angle) * 1.82;
+    const dz = Math.sin(angle) * 1.82;
     const side = Math.abs(player.pos.x + dx) > edge || Math.abs(player.pos.z + dz) > edge ? -1 : 1;
     return target.set(
       clamp(player.pos.x + dx * side, -edge, edge),
@@ -1462,6 +1463,8 @@ function initApp() {
   const camTarget = new THREE.Vector3(0, 1.1, 0);
   const _projVec = new THREE.Vector3();
   const companionGoal = new THREE.Vector3();
+  // いっしょにおひるねするときの、二匹の間。横になると体が横に広がる。
+  const NAP_GAP = 2.5;
 
   const interactWithWorld = createWorldInteractions(world, setBubble, (type, actor) => {
     if (actor === player) stamp(type);
@@ -1508,6 +1511,21 @@ function initApp() {
       companion.updateAnimation(dt, 0, false, false, benchClimb.isSeated(companion));
       return;
     }
+    if (companion.sharedNap && !cheekNuzzle.active && !snackTime.active && !benchPhoto.active && !plays.holdsCompanion) {
+      // 横になると体が横に広がるので、となりで寝る前に少しだけ間をあける。
+      if (!companion.napSpot) {
+        const away = companion.pos.clone().sub(player.pos).setY(0);
+        const apart = away.length();
+        if (apart < 1e-2) away.set(1, 0, 0);
+        companion.napSpot = player.pos.clone().addScaledVector(away.normalize(), Math.max(NAP_GAP, apart));
+        resolveGroundContact(companion.napSpot, world.obstacles);
+      }
+      companion.pos.x += (companion.napSpot.x - companion.pos.x) * Math.min(1, dt * 9);
+      companion.pos.z += (companion.napSpot.z - companion.pos.z) * Math.min(1, dt * 9);
+      companion.updateAnimation(dt, 0, false, false);
+      return;
+    }
+    companion.napSpot = null;
     if (cheekNuzzle.active || snackTime.active || benchPhoto.active || companion.sharedNap || plays.holdsCompanion) {
       companion.updateAnimation(dt, 0, false, false);
       return;

@@ -148,7 +148,8 @@ export function createMeadowPlay({ world, effects }) {
   function placeDoor() {
     const c = Math.cos(tent.yaw), s = Math.sin(tent.yaw);
     const at = (x, z) => new THREE.Vector3(tent.x + c * x + s * z, 0, tent.z - s * x + c * z);
-    return { front: at(0, 2.35), bedA: at(-.42, .35), bedB: at(.5, .45), outA: at(-.55, 2.5), outB: at(.75, 2.75), at };
+    // テントは二匹が並んで横になれる大きさ。寝床も出てくる場所も、頭がぶつからないだけあける。
+    return { front: at(0, 2.95), bedA: at(-.85, .25), bedB: at(.85, .35), outA: at(-.92, 3.05), outB: at(.94, 3.3), at };
   }
   const seatWorld = (seat, out = new THREE.Vector3()) => {
     out.set(swing.x + seat.hinge.position.x, seat.hinge.position.y, swing.z);
@@ -437,9 +438,9 @@ export function createMeadowPlay({ world, effects }) {
     prepare(companion);
     current = { id: 'tent', t: 0, step: 0, wasEvening: effects.evening };
     effects.focus({
-      point: tentDoor.at(0, .9),
+      point: tentDoor.at(0, 1.1),
       companion: tentDoor.outB.clone(),
-      width: 4.6, height: 3.2, centerY: .95,
+      width: 6.2, height: 4.0, centerY: 1.3,
     }, null);
     effects.turnCamera(THREE.MathUtils.radToDeg(tent.yaw) + 18, 13);
   }
@@ -449,12 +450,13 @@ export function createMeadowPlay({ world, effects }) {
     c.t += dt;
     const beats = [
       [.45, () => {
-        // 暗くなっている間にテントへ入って、横になる。
-        placeActor(player, tentDoor.bedA.x, tentDoor.bedA.z, tent.yaw + .3);
-        player.setEmote('sleep');
-        if (companion) {
-          placeActor(companion, tentDoor.bedB.x, tentDoor.bedB.z, tent.yaw - .4);
-          companion.setEmote('sleep');
+        // 暗くなっている間にテントへ入って、横になる。ガナディは頭が奥の高いほうへ来る右の寝床。
+        const bed = (actor) => actor.isGonyani ? [tentDoor.bedA, .3] : [tentDoor.bedB, .4];
+        for (const actor of [player, companion]) {
+          if (!actor) continue;
+          const [spot, turn] = bed(actor);
+          placeActor(actor, spot.x, spot.z, tent.yaw + turn);
+          actor.setEmote('sleep');
         }
       }],
       [1.5, () => say(player, player.isGonyani ? '…' : 'デュ…', 1.4)],
@@ -501,12 +503,12 @@ export function createMeadowPlay({ world, effects }) {
     if (companion && other) mountSwing(companion, other, .55);
     current = { id: 'swing', t: 0, said: false, seat, other: companion && other ? other : null };
     effects.focus({
-      point: new THREE.Vector3(swing.x - 1.62, 0, swing.z),
+      point: new THREE.Vector3(swing.x - 1.85, 0, swing.z),
       companion: other ? other.rest.clone() : null,
       width: 5.8, height: 4.4, centerY: 1.7,
     }, null);
-    // 二匹が並んで、こぐ向きも見える斜め前から。
-    effects.turnCamera(318, 11);
+    // 二匹が横に並んで見えるよう、ほぼ正面から。こぐ向きが分かるように少しだけ斜めにする。
+    effects.turnCamera(344, 11);
     effects.sfx('swing');
     effects.stamp('swing');
   }
@@ -591,7 +593,8 @@ export function createMeadowPlay({ world, effects }) {
     player.setActivity('fish', { tug: 0 });
     player.setRod(true);
     if (companion) {
-      placeActor(companion, PIER.x + .36, PIER.z1 - .62, -.12);
+      // 桟橋はせまいので、相方は一歩うしろに座って見ている。
+      placeActor(companion, PIER.x + .18, PIER.z1 - 1.92, -.12);
       companion.setEmote('sit');
     }
     current = { id: 'fish', phase: 'cast', t: 0, landing: new THREE.Vector3(), nibbles: [], biteAt: 0, fish: null, size: 0 };
