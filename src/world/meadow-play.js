@@ -233,17 +233,19 @@ export function createMeadowPlay({ world, effects }) {
     prepare(player);
     prepare(companion);
     const angle = angleTo(wellCenter, player.pos);
-    const stand = 1.72;
+    // 体を石のふちに寄せて立つ。のぞくときは前足を石のふちの上にかけて、体を持ちあげる。
+    const stand = 1.64;
     placeActor(player, wellCenter.x + Math.sin(angle) * stand, wellCenter.z + Math.cos(angle) * stand, angle + Math.PI);
     const lines = player.isGonyani ? ['…', '…', '…'] : (ECHO_LINES[player.activeEmote] || ECHO_LINES.normal);
-    const side = angle + Math.PI / 2;
+    // 相方は、カメラ（のぞく側から38°回った位置）とは反対の横に立つ。のぞく子の前をふさがない。
+    const side = angle - Math.PI / 2;
     const focus = {
       point: new THREE.Vector3(wellCenter.x + Math.sin(angle) * .7, 0, wellCenter.z + Math.cos(angle) * .7),
       companion: new THREE.Vector3(wellCenter.x + Math.sin(angle) * 2.6 + Math.sin(side) * 1.25, 0,
         wellCenter.z + Math.cos(angle) * 2.6 + Math.cos(side) * 1.25),
       width: 4.6, height: 3.5, centerY: 1.15,
     };
-    current = { id: 'well', t: 0, lines, step: 0, echoPoint: new THREE.Vector3(wellCenter.x, 1.25, wellCenter.z), water: new THREE.Vector3(wellCenter.x, .3, wellCenter.z) };
+    current = { id: 'well', t: 0, lines, step: 0, echoPoint: new THREE.Vector3(wellCenter.x, 1.25, wellCenter.z), water: new THREE.Vector3(wellCenter.x, .95, wellCenter.z) };
     player.setActivity('peek', { lean: 0 });
     setLook(player, current.water);
     if (companion) setLook(companion, current.echoPoint);
@@ -503,9 +505,9 @@ export function createMeadowPlay({ world, effects }) {
     if (companion && other) mountSwing(companion, other, .55);
     current = { id: 'swing', t: 0, said: false, seat, other: companion && other ? other : null };
     effects.focus({
-      point: new THREE.Vector3(swing.x - 1.85, 0, swing.z),
+      point: new THREE.Vector3(swing.x - 2.48, 0, swing.z),
       companion: other ? other.rest.clone() : null,
-      width: 5.8, height: 4.4, centerY: 1.7,
+      width: 6.4, height: 4.4, centerY: 1.7,
     }, null);
     // 二匹が横に並んで見えるよう、ほぼ正面から。こぐ向きが分かるように少しだけ斜めにする。
     effects.turnCamera(344, 11);

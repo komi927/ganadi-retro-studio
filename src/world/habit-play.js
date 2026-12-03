@@ -2,7 +2,7 @@ import { THREE } from '../three.js';
 import { WORLD_HALF } from '../math.js?v=3';
 import { applyGlowBlending } from './snowfall.js?v=1';
 import { bakeParts, bakedMaterial, partMatrix } from './bake.js?v=1';
-import { CAMPFIRE, SWING } from './woodland.js?v=7';
+import { CAMPFIRE, SWING } from './woodland.js?v=11';
 import { puddleAt } from './rain.js?v=1';
 import { pickClearYaw } from './camera-view.js?v=1';
 
@@ -662,10 +662,11 @@ export function createHabitPlay({ world, effects }) {
     if (!post) return;
     prepare(player);
     const angle = angleTo(post, player.pos);
-    const reach = post.r + .4;
+    // つめとぎでは顔を上げて丸太を見上げるので、前足がとどく距離まで寄っても頭は丸太に入らない。
+    const reach = post.r + .74;
     placeActor(player, post.x + Math.sin(angle) * reach, post.z + Math.cos(angle) * reach, angle + Math.PI);
     player.setActivity('scratch');
-    current = { id: 'scratch', t: 0, step: 0, post, angle, sound: 0, crumbs: 0 };
+    current = { id: 'scratch', t: 0, step: 0, post, angle, sound: 0, crumbs: 0, reach };
     const center = new THREE.Vector3((post.x + player.pos.x) / 2, 0, (post.z + player.pos.z) / 2);
     const camYaw = pickClearYaw(world.obstacles, center, [1.95, -1.95, 2.45, -2.45, 1.5, -1.5].map((turn) => angle + turn));
     const watch = camYaw + Math.PI + (Math.sin(camYaw - angle) > 0 ? -.9 : .9);
@@ -694,29 +695,35 @@ export function createHabitPlay({ world, effects }) {
           Math.sin(a) * .5, .5, Math.cos(a) * .5, { tint: '#B98B5E', size: .5, duration: 1 });
       }
     }
+    // とぎ終わったら一歩さがってから、のびー。前へのびても頭が柱に入らない。
+    if (c.t > 2.3 && c.t < 2.7) {
+      const back = c.reach + .75 * smoothstep(c.t, 2.3, 2.62);
+      player.pos.x = c.post.x + Math.sin(c.angle) * back;
+      player.pos.z = c.post.z + Math.cos(c.angle) * back;
+    }
     const beats = [
       [2.25, () => {
         // 幹に、つめのあとが三本残る。
         if (c.post.marks) world.ambientGroup.remove(c.post.marks);
         const marks = new THREE.Mesh(markGeometry, bakedMaterial);
-        marks.position.set(c.post.x + Math.sin(c.angle) * (c.post.r + .005), 1.22, c.post.z + Math.cos(c.angle) * (c.post.r + .005));
+        marks.position.set(c.post.x + Math.sin(c.angle) * (c.post.r - .004), 1.22, c.post.z + Math.cos(c.angle) * (c.post.r - .004));
         marks.rotation.y = c.angle;
         world.ambientGroup.add(marks);
         c.post.marks = marks;
         c.post.markLife = 90;
       }],
-      [2.4, () => {
+      [2.68, () => {
         // とぎ終わったら、のびー。
         player.setActivity(null);
         player.setEmote('stretch');
         effects.stamp('scratch');
       }],
-      [2.9, () => say(player, '…', 1.3)],
-      [4.1, () => player.setEmote('normal')],
+      [3.15, () => say(player, '…', 1.3)],
+      [4.35, () => player.setEmote('normal')],
     ];
     while (c.step < beats.length && c.t >= beats[c.step][0]) beats[c.step++][1]();
     if (companion && c.t > 1.2 && c.t - dt <= 1.2) say(companion, companion.isGonyani ? '…' : 'デュ？', 1.1);
-    if (c.t > 4.3) end(player, companion);
+    if (c.t > 4.55) end(player, companion);
   }
 
   function updateMarks(dt) {
@@ -997,8 +1004,8 @@ export function createHabitPlay({ world, effects }) {
     while (c.step < beats.length && t >= beats[c.step][0]) beats[c.step++][1]();
     // 食べ終わって片づけたあとは、もう動かさない。
     if (current?.roast !== r) return;
-    if (r.half) {
-      // 半分にしたおいもを、となりの枝の先へ。
+    if (r.half && !r.half.done) {
+      // 半分にしたおいもを、となりの枝の先へ。着いたら枝にのせて、もう動かさない。
       r.half.t = Math.min(1, r.half.t + dt / .5);
       const tip = r.dog.setStick(true);
       tip.getWorldPosition(tmp);
@@ -1010,6 +1017,7 @@ export function createHabitPlay({ world, effects }) {
         r.half.mesh.rotation.set(Math.PI / 2, 0, 0);
         tip.add(r.half.mesh);
         r.potatoes.set(r.dog, r.half.mesh);
+        r.half.done = true;
       }
     }
     if (r.falling) {

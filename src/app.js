@@ -5,18 +5,18 @@ import {
 } from './audio.js?v=12';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
 import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=18';
+import { StudioCharacter } from './characters/character.js?v=24';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=11';
-import { createWorld } from './world/scene.js?v=31';
+import { createWorld } from './world/scene.js?v=36';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
-import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=12';
+import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
 import { createNapHunt } from './world/nap-hunt.js?v=21';
-import { createMeadowPlay } from './world/meadow-play.js?v=3';
-import { createRainPlay } from './world/rain-play.js?v=2';
-import { createHabitPlay } from './world/habit-play.js?v=3';
+import { createMeadowPlay } from './world/meadow-play.js?v=8';
+import { createRainPlay } from './world/rain-play.js?v=6';
+import { createHabitPlay } from './world/habit-play.js?v=8';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
 import { createNotebook } from './ui/notebook.js?v=2';
@@ -617,8 +617,21 @@ function initApp() {
     if (reply) companionBeat = { emote: reply, wait: .65, remaining: 2.8 };
   }
 
+  // いっしょにおひるねする場所。横になると体が横に広がるので、少し間をあける。
+  function napSpot() {
+    if (!companion.napSpot) {
+      const away = companion.pos.clone().sub(player.pos).setY(0);
+      const apart = away.length();
+      if (apart < 1e-2) away.set(1, 0, 0);
+      companion.napSpot = player.pos.clone().addScaledVector(away.normalize(), Math.max(NAP_GAP, Math.min(apart, 2.6)));
+      resolveGroundContact(companion.napSpot, world.obstacles);
+    }
+    return companion.napSpot;
+  }
+
   function companionSpot(target) {
     if (plazaState.focus?.companion) return target.copy(plazaState.focus.companion);
+    if (companion?.napPending) return target.copy(napSpot());
     // 相方が自分から箱やほりほりへ向かうときは、そこへ歩いていく。
     const goal = habitPlay.companionGoal;
     if (goal) return target.copy(goal);
@@ -1513,19 +1526,13 @@ function initApp() {
     }
     if (companion.sharedNap && !cheekNuzzle.active && !snackTime.active && !benchPhoto.active && !plays.holdsCompanion) {
       // 横になると体が横に広がるので、となりで寝る前に少しだけ間をあける。
-      if (!companion.napSpot) {
-        const away = companion.pos.clone().sub(player.pos).setY(0);
-        const apart = away.length();
-        if (apart < 1e-2) away.set(1, 0, 0);
-        companion.napSpot = player.pos.clone().addScaledVector(away.normalize(), Math.max(NAP_GAP, apart));
-        resolveGroundContact(companion.napSpot, world.obstacles);
-      }
-      companion.pos.x += (companion.napSpot.x - companion.pos.x) * Math.min(1, dt * 9);
-      companion.pos.z += (companion.napSpot.z - companion.pos.z) * Math.min(1, dt * 9);
+      const spot = napSpot();
+      companion.pos.x += (spot.x - companion.pos.x) * Math.min(1, dt * 9);
+      companion.pos.z += (spot.z - companion.pos.z) * Math.min(1, dt * 9);
       companion.updateAnimation(dt, 0, false, false);
       return;
     }
-    companion.napSpot = null;
+    if (!companion.napPending) companion.napSpot = null;
     if (cheekNuzzle.active || snackTime.active || benchPhoto.active || companion.sharedNap || plays.holdsCompanion) {
       companion.updateAnimation(dt, 0, false, false);
       return;
@@ -1690,7 +1697,8 @@ function initApp() {
       if (shutter) captureBenchPhoto();
 
       // 遊び・おやつ・写真などで並べた位置は動かさない。
-      const scripted = cheekNuzzle.active || snackTime.active || benchPhoto.active;
+      // あいあいがさの間も、二匹を押しあわない（押されると「立ち止まっている」と見なされず、かさから出てしまう）。
+      const scripted = cheekNuzzle.active || snackTime.active || benchPhoto.active || rainPlay.sharing;
       const pinned = [];
       if (scripted || climbing || plays.holdsPlayer || companion?.sharedNap) pinned.push(player);
       if (companion && (scripted || plays.holdsCompanion || companion.sharedNap || benchClimb.hasRider(companion))) pinned.push(companion);

@@ -7,7 +7,7 @@ export function createSharedNap() {
   let wait = 0;
 
   function reset() {
-    if (sleeper) sleeper.sharedNap = false;
+    if (sleeper) sleeper.sharedNap = sleeper.napPending = false;
     sleeper = null;
     wait = 0;
   }
@@ -22,6 +22,8 @@ export function createSharedNap() {
     sleeper = companion;
     wait += dt;
     sleeper.sharedNap = wait >= 1.25;
+    // 横になる前のあいだに、となりで寝る場所まで歩いていく。
+    sleeper.napPending = !sleeper.sharedNap;
   }
 
   return { reset, update };

@@ -107,7 +107,7 @@ export function createRainCritters({ parent, lilyPads, frogHomes, snailHomes, on
     hopTo(frog, x, z, { height: .4, time: .5 });
   }
 
-  // 主人公の頭（ゴニャニがかさをさしていれば、かさのてっぺん）の上。
+  // 主人公の頭（ゴニャニがはすの葉をかざしていれば、葉のまんなか）の上。
   function perchPoint(actor, target) {
     if (actor.umbrellaHold > .6 && actor.getUmbrellaTip) return actor.getUmbrellaTip(target);
     actor.getHeadCrownWorldPos(target);
