@@ -2,18 +2,18 @@ Audio Asset Credits & Licenses
 ==============================
 
 1. Background Music (assets/audio/bgm/*.mp3) — All CC0 1.0 Public Domain (OpenGameArt.org)
-   - day.mp3     : "Chores" (F.ogg) by Snabisch — CC0
-                   https://opengameart.org/content/chores
-   - evening.mp3 : "Bleu" by Komiku — CC0
-                   https://opengameart.org/content/bleu
-   - rain.mp3    : "Happy Lullaby (song17)" by cynicmusic — CC0
-                   https://opengameart.org/content/happy-lullaby-song17
-   - snow.mp3    : "Music Box: Cute Tune" (4 Music Box Tracks) — CC0
-                   https://opengameart.org/content/4-music-box-tracks
-   - studio.mp3  : "Feel good island" by kurt — CC0
-                   https://opengameart.org/content/feel-good-island
-   - nap.mp3     : "Where was I?" by vestrel00 — CC0
-                   https://opengameart.org/content/where-was-i
+   - day.mp3     : "Two Left Socks" by Umplix — CC0
+                   https://opengameart.org/content/two-left-socks
+   - evening.mp3 : "Bossa Shop Theme" by springyspringo — CC0
+                   https://opengameart.org/content/bossa-shop-theme-in-low-fi-and-hd
+   - rain.mp3    : "Bossa Nova (8bit Bossa)" by looneybits — CC0
+                   https://opengameart.org/content/bossa-nova
+   - snow.mp3    : "Wintery loop" by tw — CC0
+                   https://opengameart.org/content/wintery-loop
+   - studio.mp3  : "Which Brand Of Mustard Shall I Buy" by cboxgo — CC0
+                   https://opengameart.org/content/which-brand-of-mustard-shall-i-buy
+   - nap.mp3     : "Somewhere in the Elevator" by Peachtea (SHEHAN) — CC0
+                   https://opengameart.org/content/somewhere-in-the-elevator
 
 2. Acoustic Instrument SFX Samples (assets/audio/inst/*.mp3)
    Source: Versilian Community Sample Library (VCSL)

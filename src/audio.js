@@ -1,6 +1,6 @@
-import { createAudioEngine, LOOPS } from './audio/sampler.js?v=3';
+import { createAudioEngine, LOOPS } from './audio/sampler.js?v=4';
 import { createSfxPlayer } from './audio/sfx.js?v=3';
-import { createBgmPlayer } from './audio/bgm.js?v=3';
+import { createBgmPlayer } from './audio/bgm.js?v=4';
 
 const engine = createAudioEngine();
 const sfx = createSfxPlayer(engine);

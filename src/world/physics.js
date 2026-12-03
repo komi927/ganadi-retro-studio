@@ -1,5 +1,5 @@
 import { WORLD_HALF, RAD, clamp } from '../math.js?v=3';
-import { playSfx } from '../audio.js?v=8';
+import { playSfx } from '../audio.js?v=9';
 
 // Circle against tree trunks and oriented boxes. Resolve along the closest face
 // when a spawn or an existing saved position starts inside the obstacle.
