@@ -3,15 +3,15 @@ import { S, WORLD_HALF, clamp } from '../math.js?v=3';
 import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
 import { playSfx } from '../audio.js?v=12';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { SWING, buildWoodland } from './woodland.js?v=11';
+import { SWING, buildWoodland, placePoint } from './woodland.js?v=11';
 import { buildPlaza } from './plaza.js?v=10';
 import { resolveGroundContact } from './physics.js?v=21';
-import { createSnowfall } from './snowfall.js?v=1';
+import { applyGlowBlending, createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
-import { groundShadowHex, rainSkyColors, skyColors } from './atmosphere.js?v=2';
+import { NIGHT_SHADOW, groundShadowHex, nightSkyColors, rainSkyColors, skyColors } from './atmosphere.js?v=3';
 import { createCritters } from './critters.js?v=9';
 import { createTreasures } from './treasures.js?v=2';
-import { ISLET, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
+import { ISLET, PIER, POND, inPondWater, keepOutOfPond, pondLevel } from './pond.js?v=1';
 import { createRain } from './rain.js?v=1';
 import { createRainCritters } from './rain-critters.js?v=4';
 import { createChunkParticles, createGlowParticles } from './particles.js?v=1';
@@ -29,6 +29,7 @@ export function createWorld(worldScene, charScene, mats) {
     uTop:    { value: new THREE.Color('#9cd7ff') },
     uBottom: { value: new THREE.Color('#e8f7ff') },
     uEvening: { value: 0 },
+    uNight: { value: 0 },
     uMeadow: { value: 0 },
     uSnow: { value: 0 },
     uRain: { value: 0 },
@@ -52,6 +53,7 @@ export function createWorld(worldScene, charScene, mats) {
         uniform vec3 uTop;
         uniform vec3 uBottom;
         uniform float uEvening;
+        uniform float uNight;
         uniform float uMeadow;
         uniform float uSnow;
         uniform float uRain;
@@ -75,6 +77,19 @@ export function createWorld(worldScene, charScene, mats) {
             }
             sky += vec3(.03) * uRainbow * (1.0 - smoothstep(.2, .27, ang));
           }
+          // 夜は星と月。雨の夜は雲にかくれる。
+          if (uNight > .001) {
+            float clear = uNight * (1.0 - uRain);
+            if (direction.y > .02) {
+              vec3 cell = floor(direction * 150.0);
+              float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+              float star = step(.9965, h) * smoothstep(.02, .22, direction.y);
+              sky = mix(sky, vec3(1.0, .97, .88), star * clear);
+            }
+            float md = dot(direction, normalize(vec3(-.5, .42, -.76)));
+            sky += vec3(.12, .13, .2) * clear * smoothstep(.975, .9995, md) * .6;
+            sky = mix(sky, vec3(1.0, .97, .86), clear * smoothstep(.99935, .99955, md));
+          }
           if (uMeadow > .5) {
             float bearing = atan(direction.z, direction.x);
             float ridge = .012 + .035 * sin(2.0 * bearing + .6) + .02 * sin(3.0 * bearing - 1.2);
@@ -82,6 +97,7 @@ export function createWorld(worldScene, charScene, mats) {
             vec3 hills = mix(vec3(.69, .81, .77), vec3(.77, .69, .72), uEvening);
             hills = mix(hills, mix(vec3(.88, .91, .96), vec3(.86, .80, .84), uEvening), .85 * uSnow);
             hills = mix(hills, mix(vec3(.6, .67, .68), vec3(.6, .56, .62), uEvening), .45 * uRain);
+            hills = mix(hills, vec3(.13, .16, .27), uNight);
             sky = mix(sky, hills, .7 * belowRidge);
           }
           sky = mix(sky, vec3(1.0, .91, .67), uEvening * smoothstep(.9981, .999, light));
@@ -349,6 +365,99 @@ export function createWorld(worldScene, charScene, mats) {
   };
   const plaza = buildPlaza(worldPropsGroup, mats);
 
+  // ---- 夜に灯る、ちょうちんの明かり。屋台・テント・桟橋・井戸・きこりの切り株・おやつ台。 ----
+  const lanternCanvas = document.createElement('canvas');
+  lanternCanvas.width = lanternCanvas.height = 64;
+  {
+    const ctx = lanternCanvas.getContext('2d');
+    const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    gradient.addColorStop(0, 'rgba(255, 226, 160, 1)');
+    gradient.addColorStop(.35, 'rgba(255, 196, 110, .45)');
+    gradient.addColorStop(1, 'rgba(255, 170, 80, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const lanternTexture = new THREE.CanvasTexture(lanternCanvas);
+  const lanternGeometry = new THREE.CylinderGeometry(.085, .095, .17, 6);
+  const lanternPaper = new THREE.MeshBasicMaterial({ color: '#8f7d62' });
+  const lanternCapGeometry = new THREE.CylinderGeometry(.05, .07, .035, 6);
+  const lanternCap = new THREE.MeshBasicMaterial({ color: '#5a4636' });
+  const lanternGlows = [];
+  const placeOf = (id) => woodland.places.find((q) => q.id === id);
+  const lanternSpots = [
+    ...[-1.45, 1.45].map((x) => { const at = placePoint(placeOf('snack'), x, 1.05); return [at.x, 2.2, at.z]; }),
+    ...[-2.7, 2.7].map((x) => { const at = placePoint(placeOf('cushion'), x, 2.12); return [at.x, .82, at.z]; }),
+    [PIER.x + PIER.hw - .02, .6, PIER.z1 - .12],
+    [PIER.x - PIER.hw + .02, .6, PIER.z1 - .12],
+    (() => { const at = placePoint(placeOf('well'), 1.22, .3); return [at.x, 2.25, at.z]; })(),
+    (() => { const at = placePoint(placeOf('bench'), 2.6, 1.5); return [at.x, 1.04, at.z]; })(),
+    [plaza.snackTable.position.x + .5, .86, plaza.snackTable.position.z - .1],
+  ];
+  for (const [x, y, z] of lanternSpots) {
+    const lantern = new THREE.Group();
+    lantern.position.set(x, y, z);
+    const paper = new THREE.Mesh(lanternGeometry, lanternPaper);
+    const cap = new THREE.Mesh(lanternCapGeometry, lanternCap);
+    cap.position.y = .1;
+    const glow = new THREE.Sprite(applyGlowBlending(new THREE.SpriteMaterial({ map: lanternTexture, color: '#ffd38a', opacity: 0 })));
+    glow.scale.setScalar(1.7);
+    glow.visible = false;
+    lantern.add(paper, cap, glow);
+    worldPropsGroup.add(lantern);
+    lanternGlows.push(glow);
+  }
+  // ---- かくれんぼの看板。広場の前に立っていて、調べると遊べる。 ----
+  const signboard = { x: -3.3, z: 3.2 };
+  {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 144;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f3dfb6';
+    ctx.fillRect(0, 0, 256, 144);
+    ctx.strokeStyle = '#8a5d3b';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 246, 134);
+    ctx.fillStyle = '#5b3a24';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 44px "M PLUS Rounded 1c", sans-serif';
+    ctx.fillText('かくれんぼ', 128, 58);
+    ctx.font = 'bold 24px "M PLUS Rounded 1c", sans-serif';
+    ctx.fillText('ガナディまんを さがそう', 128, 104);
+    const texture = new THREE.CanvasTexture(canvas);
+    const sign = new THREE.Group();
+    sign.position.set(signboard.x, 0, signboard.z);
+    sign.rotation.y = Math.atan2(-signboard.x, -signboard.z);
+    const post = ensureFlatNormalAttribute(new THREE.BoxGeometry(.09, 1.25, .09), true);
+    for (const x of [-.52, .52]) {
+      const leg = new THREE.Mesh(post, mats.trunk);
+      leg.position.set(x, .62, -.02);
+      sign.add(leg);
+    }
+    const board = new THREE.Mesh(ensureFlatNormalAttribute(new THREE.BoxGeometry(1.28, .74, .07), true), mats.trunk);
+    board.position.y = .98;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .67), new THREE.MeshBasicMaterial({ map: texture }));
+    face.position.set(0, .98, .037);
+    sign.add(board, face);
+    worldPropsGroup.add(sign);
+    const yaw = sign.rotation.y;
+    woodland.obstacles.push({ x: signboard.x, z: signboard.z, hw: .7, hd: .14, c: Math.cos(yaw), s: Math.sin(yaw) });
+  }
+
+  const lanternDim = new THREE.Color('#8f7d62'), lanternLit = new THREE.Color('#ffe6a8');
+  let lanternLevel = -1;
+  // level は 0〜1。夕方から少しずつ灯り、夜にいちばん明るくなる。
+  function setLanterns(level) {
+    if (Math.abs(level - lanternLevel) < .01) return;
+    lanternLevel = level;
+    lanternPaper.color.copy(lanternDim).lerp(lanternLit, level);
+    for (const glow of lanternGlows) {
+      glow.visible = level > .02;
+      glow.material.opacity = .9 * level;
+    }
+  }
+
   // Rising steam puffs above white rice bowl
   const steamPuffs = [];
   const steamGeo = new THREE.SphereGeometry(0.085, 8, 8);
@@ -391,7 +500,8 @@ export function createWorld(worldScene, charScene, mats) {
   // 水しぶき・火の粉（光る粒）と、土や木くず（色のついた粒）。遊びの演出で使う。
   const glow = createGlowParticles(ambientGroup);
   const chunks = createChunkParticles(ambientGroup);
-  const weather = { isWorld: true, evening: false, snow: false, rain: false, rainAmount: 0 };
+  // eveningMix・nightMix は一日の明るさ（0〜1）。evening は「夕方より遅い」かどうか（ホタルなど）。
+  const weather = { isWorld: true, evening: false, eveningMix: 0, nightMix: 0, snow: false, rain: false, rainAmount: 0 };
   const rainbow = { amount: 0, timer: 0 };
 
   const freeCheck = new THREE.Vector3();
@@ -467,8 +577,20 @@ export function createWorld(worldScene, charScene, mats) {
     applyAtmosphere();
   }
 
-  function setWeather({ evening = weather.evening, snow = weather.snow, rain: raining = weather.rain }) {
-    weather.evening = evening;
+  // 一日の明るさ。夕焼けの色（evening）と夜の暗さ（night）を、空・地面・影・明かりに少しずつ混ぜる。
+  function setDaylight(evening, night) {
+    weather.eveningMix = evening;
+    weather.nightMix = night;
+    weather.evening = evening > .5 || night > .4;
+    applyAtmosphere();
+  }
+
+  function setWeather({ evening, snow = weather.snow, rain: raining = weather.rain }) {
+    if (evening !== undefined) {
+      weather.evening = evening;
+      weather.eveningMix = evening ? 1 : 0;
+      weather.nightMix = 0;
+    }
     if (raining !== weather.rain) {
       weather.rain = raining;
       rainCritters.setRain(raining);
@@ -489,19 +611,23 @@ export function createWorld(worldScene, charScene, mats) {
     applyAtmosphere();
   }
 
-  const rainTop = new THREE.Color(), rainBottom = new THREE.Color();
-  // 空の色と地面の絵は、雨の強さに合わせて少しずつ変える。
+  const rainTop = new THREE.Color(), rainBottom = new THREE.Color(), mixColor = new THREE.Color();
+  // 昼・夕方・夜の3つの色を、明るさの割合で混ぜる。
+  function blend(target, [day, evening, night], e, n) {
+    return target.set(day).lerp(mixColor.set(evening), e).lerp(mixColor.set(night), n);
+  }
+  // 空の色と地面の絵は、雨の強さと一日の明るさに合わせて少しずつ変える。
   function applySky() {
     const { isWorld, snow } = weather;
-    const sunset = isWorld && weather.evening;
-    const [top, bottom] = skyColors(isWorld, sunset, snow);
+    const e = isWorld ? weather.eveningMix : 0, n = isWorld ? weather.nightMix : 0;
+    const day = skyColors(isWorld, false, snow), dusk = skyColors(isWorld, true, snow), dark = nightSkyColors(snow, false);
     const wet = isWorld ? weather.rainAmount : 0;
-    skyUniforms.uTop.value.set(top);
-    skyUniforms.uBottom.value.set(bottom);
+    blend(skyUniforms.uTop.value, [day[0], dusk[0], dark[0]], e, n);
+    blend(skyUniforms.uBottom.value, [day[1], dusk[1], dark[1]], e, n);
     if (wet > 0) {
-      const [wetTop, wetBottom] = rainSkyColors(sunset);
-      skyUniforms.uTop.value.lerp(rainTop.set(wetTop), wet);
-      skyUniforms.uBottom.value.lerp(rainBottom.set(wetBottom), wet);
+      const wetDay = rainSkyColors(false), wetDusk = rainSkyColors(true), wetDark = nightSkyColors(snow, true);
+      skyUniforms.uTop.value.lerp(blend(rainTop, [wetDay[0], wetDusk[0], wetDark[0]], e, n), wet);
+      skyUniforms.uBottom.value.lerp(blend(rainBottom, [wetDay[1], wetDusk[1], wetDark[1]], e, n), wet);
     }
     skyUniforms.uRain.value = wet;
     const kind = snow ? 'snow' : (wet > .5 ? 'rain' : 'grass');
@@ -512,28 +638,35 @@ export function createWorld(worldScene, charScene, mats) {
     }
   }
 
+  const shadowColor = new THREE.Color();
   function applyAtmosphere() {
     const { isWorld, snow } = weather;
-    const sunset = isWorld && weather.evening;
-    skyUniforms.uEvening.value = Number(sunset);
+    const e = isWorld ? weather.eveningMix : 0, n = isWorld ? weather.nightMix : 0;
+    const late = isWorld && weather.evening;
+    skyUniforms.uEvening.value = e;
+    skyUniforms.uNight.value = n;
     skyUniforms.uMeadow.value = Number(isWorld);
     skyUniforms.uSnow.value = Number(isWorld && snow);
     applySky();
-    floorMesh.material.color.set(sunset ? (snow ? 0xe3cdc4 : 0xdac7ae) : 0xffffff);
+    blend(floorMesh.material.color, [0xffffff, snow ? 0xe3cdc4 : 0xdac7ae, snow ? 0x949ab8 : 0x8a90ac], e, n);
     // 雪の日も広場の円だけは掃いてあり、白いガナディが地面に埋もれない。
-    plazaMesh.material.color.set(sunset ? (snow ? 0xeed5c5 : 0xffdfc2) : (snow ? 0xece7de : 0xfff8e6));
-    const shadowHex = groundShadowHex(sunset, snow);
+    blend(plazaMesh.material.color, [snow ? 0xece7de : 0xfff8e6, snow ? 0xeed5c5 : 0xffdfc2, 0xa2a6c0], e, n);
+    blend(shadowColor, [groundShadowHex(false, snow), groundShadowHex(true, snow), NIGHT_SHADOW], e, n);
+    const shadowHex = shadowColor.getHex();
+    // 夕方は木の影が長くのびる。夜（月あかり）は短い影にもどる。
+    const long = e * (1 - n);
     for (const shadow of treeShadows) {
-      shadow.position.x = sunset ? .53 : 0;
-      shadow.position.z = sunset ? 1.21 : 0;
-      shadow.rotation.y = sunset ? .415 : 0;
-      shadow.scale.z = sunset ? 2.1 : 1;
+      shadow.position.x = .53 * long;
+      shadow.position.z = 1.21 * long;
+      shadow.rotation.y = .415 * long;
+      shadow.scale.z = 1 + 1.1 * long;
       shadow.material.color.setHex(shadowHex);
     }
     for (const shadow of [ballShadow, cushShadow, riceShadow]) shadow.material.color.setHex(shadowHex);
     snowmen.setShadowColor(shadowHex);
     snowfall.setVisible(isWorld && snow);
-    critters.setWeather({ evening: sunset, snow, rain: weather.rain });
+    critters.setWeather({ evening: late, snow, rain: weather.rain });
+    setLanterns(isWorld ? Math.min(1, n * 1.15 + e * .3) : 0);
   }
 
   function setBallRadius(radius) {
@@ -697,7 +830,7 @@ export function createWorld(worldScene, charScene, mats) {
   const bowView = new THREE.Vector3(), bowPoint = new THREE.Vector3();
   const world = {
     worldPropsGroup, treeOccluders, plaza, cushionGroup, woodland, obstacles, ambientGroup, critters, treasures,
-    rain, glow, chunks, rainCritters, trees, isFree,
+    rain, glow, chunks, rainCritters, trees, isFree, signboard,
     // actors: 広場にいる主人公と相方。拾ったものの一覧を返す。
     updateLife(dt, timeSec, actors, player) {
       critters.update(dt, timeSec, actors, player.pos);
@@ -728,7 +861,8 @@ export function createWorld(worldScene, charScene, mats) {
       const dir = skyUniforms.uBowDir.value;
       return target.set(from.x + dir.x * 30, from.y + 9, from.z + dir.z * 30);
     },
-    ballState, cushionState, riceState, spawnRiceSparkles, setMode, setWeather, updateProps, updateAmbient,
+    ballState, cushionState, riceState, spawnRiceSparkles, setMode, setWeather, setDaylight, updateProps, updateAmbient,
+    get daylight() { return { evening: weather.eveningMix, night: weather.nightMix }; },
     snowballReady, buildSnowman, resetBall() {
       setBallRadius(BALL_RADIUS);
       ballState.pos.set(2.8, BALL_RADIUS, 2.0);

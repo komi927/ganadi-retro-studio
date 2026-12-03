@@ -119,6 +119,13 @@ export function createMenus(viewport, { releaseInputs, onLayoutChange }) {
   plazaToggle.addEventListener('click', () => {
     setFormMenu(false);
     setEmoteMenu(false);
+    // 項目がひとつだけなら、メニューを開かずにそのまま使う（あそび帳）。
+    const items = [...plazaMenu.querySelectorAll('button')].filter((button) => !button.classList.contains('hidden'));
+    if (items.length === 1) {
+      setPlazaMenu(false);
+      items[0].click();
+      return;
+    }
     setPlazaMenu(plazaMenu.hidden);
   });
   plazaMenu.addEventListener('click', (event) => {

@@ -1135,8 +1135,9 @@ export function createHabitPlay({ world, effects }) {
     return { kind: 'dig', phase: 'walk', t: 0, spot: best, angle: a, goal: new THREE.Vector3(best.x + Math.sin(a) * .62, 0, best.z + Math.cos(a) * .62) };
   }
 
-  function updatePal(dt, player, companion, { moving, staged, playing }) {
-    const calm = !moving && !staged && !playing && !current && !effects.currentFocus && player.onGround;
+  function updatePal(dt, player, companion, { moving, staged, playing, sharing }) {
+    // あいあいがさで並んでいる間は「ひまで立ち止まっている」とは見なさない（相方がかさから出ていかないように）。
+    const calm = !moving && !staged && !playing && !sharing && !current && !effects.currentFocus && player.onGround;
     idleTime = calm ? idleTime + dt : 0;
     if (!companion) {
       pal = null;

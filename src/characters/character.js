@@ -2,7 +2,7 @@ import { THREE } from '../three.js';
 import { S, RAD, clamp } from '../math.js';
 import { HEAD_LOCAL_CY, HEAD_PIVOT_Y, HEAD_RY, FLOOR_POSES } from './design.js';
 import { getFaceMaterial } from './faces.js?v=9';
-import { groundShadowHex } from '../world/atmosphere.js?v=2';
+import { NIGHT_SHADOW, groundShadowHex } from '../world/atmosphere.js?v=3';
 import { applyGlowBlending } from '../world/snowfall.js?v=1';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 
@@ -407,6 +407,7 @@ export class StudioCharacter {
     this.onFidget = null;
     this.spinOffset = 0;
     this.evening = false;
+    this.night = false;
     this.snow = false;
     // 雨の日。屋根や木の下（sheltered）では、かさを閉じる。
     this.rain = false;
@@ -1589,7 +1590,7 @@ export class StudioCharacter {
     this.shadowMesh.position.set(this.pos.x + .44 * cast, .026, this.pos.z + cast);
     this.shadowMesh.rotation.y = sunset ? .415 : this.yaw;
     this.shadowMesh.scale.set(rxSh, 1, rzSh + cast);
-    this.shadowMat.color.setHex(isStudioMode ? 0x8ea4c2 : groundShadowHex(sunset, this.snow));
+    this.shadowMat.color.setHex(isStudioMode ? 0x8ea4c2 : this.night ? NIGHT_SHADOW : groundShadowHex(sunset, this.snow));
     this.shadowMat.opacity = (isStudioMode ? 0.22 : 0.28) * hFactor;
     this.updateBreath(dt, this.snow && !isStudioMode && this.root.visible);
     return changedForm;
