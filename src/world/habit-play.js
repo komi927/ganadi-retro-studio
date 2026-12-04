@@ -550,10 +550,16 @@ export function createHabitPlay({ world, effects }) {
     if (c.phase === 'mole') {
       const t = c.t;
       const rise = smoothstep(t, 0, .35), dive = smoothstep(t, c.diveAt, c.diveAt + .3);
-      mole.position.set(c.spot.x, -.3 + .44 * rise - .5 * dive, c.spot.z);
-      mole.rotation.y = c.moleYaw + Math.sin(Math.max(0, t - .4) * 3.2) * .6 * (1 - dive);
-      mole.visible = dive < 1;
-      c.look.set(c.spot.x, Math.max(.1, mole.position.y + .1), c.spot.z);
+      // 原作の「モグラ型宇宙人」ドドジが、穴のとなりから顔を出す（いないときは、ふつうのもぐら）。
+      if (effects.friendPop) {
+        mole.visible = false;
+        c.look.set(c.spot.x, .4 + 1.2 * rise, c.spot.z);
+      } else {
+        mole.position.set(c.spot.x, -.3 + .44 * rise - .5 * dive, c.spot.z);
+        mole.rotation.y = c.moleYaw + Math.sin(Math.max(0, t - .4) * 3.2) * .6 * (1 - dive);
+        mole.visible = dive < 1;
+        c.look.set(c.spot.x, Math.max(.1, mole.position.y + .1), c.spot.z);
+      }
       const beats = player.isGonyani ? [
         [.45, () => say(player, '…', 1.1)],
         [.6, () => effects.stamp('mole')],
@@ -606,7 +612,8 @@ export function createHabitPlay({ world, effects }) {
       c.diveAt = 1.75;
       c.moleYaw = angleTo(spot, player.pos);
       mole.position.set(spot.x, -.3, spot.z);
-      mole.visible = true;
+      if (effects.friendPop) effects.friendPop(spot, player);
+      else mole.visible = true;
       effects.sfx('emote', { pitch: .7 });
       return;
     }

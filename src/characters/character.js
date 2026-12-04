@@ -233,24 +233,14 @@ export class StudioCharacter {
       this.swappableParts.push({ mesh: this.bunFaceMesh, lowKey: 'bunFace', smoothKey: 'bunFace' });
     }
 
-    // ---- CURLED FLUFFY TAIL (1-piece low-poly vs 3-puff smooth) ----
+    // ---- TAIL ----
+    // ガナディは、おしりの低いところから後ろへ短く出て先がちょんと上がる細いしっぽ（公式絵どおり）。
+    // ゴニャニは毛束が逆立った短いしっぽ。どちらもローポリ版となめらか版を切りかえる。
     this.tailPivot = new THREE.Group();
-    this.tailPivot.position.set(0.3 * S, 8.0 * S, -7.9 * S);
+    this.tailPivot.position.set(this.isGonyani ? 0.3 * S : 0, (this.isGonyani ? 8.0 : 6.2) * S, (this.isGonyani ? -5.6 : -7.9) * S);
 
     this.tailMesh = makePart('Tail', 'tailSingle', 'tailSingle', mats.fur);
-    this.tailMesh.visible = this.isGonyani || initialStyle !== 'smooth';
     this.tailPivot.add(this.tailMesh);
-
-    this.tailSmoothGroup = new THREE.Group();
-    this.tailSmoothGroup.visible = !this.isGonyani && initialStyle === 'smooth';
-    const t1 = new THREE.Mesh(smoothGeos.tail1, mats.fur);
-    t1.name = 'Tail_Base'; t1.position.set(0, .55 * S, -1.1 * S);
-    const t2 = new THREE.Mesh(smoothGeos.tail2, mats.fur);
-    t2.name = 'Tail_Mid';  t2.position.set(.45 * S, 1.95 * S, -2.35 * S);
-    const t3 = new THREE.Mesh(smoothGeos.tail3, mats.fur);
-    t3.name = 'Tail_Tip';  t3.position.set(.70 * S, 3.60 * S, -2.68 * S);
-    this.tailSmoothGroup.add(t1, t2, t3);
-    this.tailPivot.add(this.tailSmoothGroup);
     this.bodyGroup.add(this.tailPivot);
 
     // ---- BACK WINGS (Angel & Devil) ----
@@ -440,8 +430,6 @@ export class StudioCharacter {
       const item = this.swappableParts[i];
       item.mesh.geometry = isSmooth ? smoothGeos[item.smoothKey] : lowGeos[item.lowKey];
     }
-    this.tailMesh.visible = this.isGonyani || !isSmooth;
-    this.tailSmoothGroup.visible = !this.isGonyani && isSmooth;
     for (let i = 0; i < this.wireOverlays.length; i++) {
       const ov = this.wireOverlays[i];
       ov.wire.geometry = ov.parent.geometry;
@@ -1369,7 +1357,7 @@ export class StudioCharacter {
       footLP = footRP = .3;
       earLFlap = earRFlap = .24 + Math.abs(paw) * .12;
       tailWag = Math.sin(age * (this.isGonyani ? 4 : 18)) * (this.isGonyani ? .2 : .55);
-      tailPitch = this.isGonyani ? -.15 : -.3;
+      tailPitch = this.isGonyani ? -.15 : .3;
       if (this.isGonyani) this.setFace('gonyani-stare');
     } else if (pose === 'startle') {
       // びっくりして、両手を上げて後ろへ跳ぶ。
@@ -1408,6 +1396,7 @@ export class StudioCharacter {
       if (!this.isGonyani && !boot) {
         bodyY = Math.abs(Math.sin(age * 7.5)) * .13 * Math.max(0, 1 - age / 2);
         tailWag = Math.sin(age * 16) * .6;
+        tailPitch = .3;
         earLFlap = earRFlap = .25 * Math.abs(Math.sin(age * 7.5));
         this.setFace('happy');
       } else if (!this.isGonyani) {
@@ -1601,9 +1590,9 @@ export class StudioCharacter {
     this.headPivot.rotation.set(headPitch, headYaw, headRoll);
 
     this.tailPivot.position.set(
-      0.3 * S,
-      THREE.MathUtils.lerp(8.0, 12.6, qb) * S,
-      THREE.MathUtils.lerp(this.isGonyani ? -5.6 : -7.9, -11.4, qb) * S
+      this.isGonyani ? 0.3 * S : 0,
+      THREE.MathUtils.lerp(this.isGonyani ? 8.0 : 6.2, this.isGonyani ? 12.6 : 13.0, qb) * S,
+      THREE.MathUtils.lerp(this.isGonyani ? -5.6 : -7.9, this.isGonyani ? -11.4 : -11.9, qb) * S
     );
     this.tailPivot.rotation.set(tailPitch, tailWag, 0);
     this.tailPivot.visible = !mochi && !bun;
@@ -1688,7 +1677,8 @@ export class StudioCharacter {
     this.headPivot.position.set(sideways ? .05 : 0, headY + breathe, loaf ? .50 : .56);
     const floorRoll = rolling ? 1.12 : sideways ? .99 : tucked ? -.09 : .12;
     this.headPivot.rotation.set(.07 + breathe, sideways ? .30 : loaf ? .16 : .41, floorRoll + headRoll);
-    this.tailPivot.position.set(sideways ? -.32 : .08, .24 + breathe, -.61);
+    // ガナディの細いしっぽは体に埋もれやすいので、少しだけ後ろへ出す。
+    this.tailPivot.position.set(sideways ? -.32 : .08, .24 + breathe, this.isGonyani ? -.61 : -.69);
     this.tailPivot.rotation.x -= sideways ? .30 : .18;
     if (tucked) this.tailPivot.rotation.y = 1.07 + breathe;
   }
@@ -1708,7 +1698,7 @@ export class StudioCharacter {
     });
     this.headPivot.position.set(0, .185 + breathe, .76);
     this.headPivot.rotation.set(.12, .12, -.04);
-    this.tailPivot.position.set(.06, .47 + breathe, -.66);
+    this.tailPivot.position.set(.06, .47 + breathe, this.isGonyani ? -.66 : -.72);
     this.tailPivot.rotation.x -= .16;
   }
 

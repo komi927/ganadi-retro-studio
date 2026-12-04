@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { createLowPolyLathe, HEX_RING, HEAD_PROFILE } from '../characters/geometry.js';
+import { createLowPolyLathe, HEX_RING, HEAD_PROFILE } from '../characters/geometry.js?v=3';
 
 export function buildPlaza(worldPropsGroup, mats) {
   const box = ensureFlatNormalAttribute(new THREE.BoxGeometry(1, 1, 1), true);
@@ -93,6 +93,14 @@ export function buildPlaza(worldPropsGroup, mats) {
     };
   }
 
+  // ガナディが来たら、短い両手をパタパタふる（相関図：ガナディは「最高の友達！」）。
+  const waveLeft = reachArm(arms[0], new THREE.Vector3(-.34, .76, .39), new THREE.Vector3(-.5, 1.16, .52));
+  const waveRight = reachArm(arms[1], new THREE.Vector3(.34, .76, .39), new THREE.Vector3(.5, 1.16, .52));
+  function poseResidentWave(amount, t) {
+    waveLeft(amount * (.72 + .28 * Math.sin(t * 15)));
+    waveRight(amount * (.72 + .28 * Math.sin(t * 15 + Math.PI)));
+  }
+
   function poseResidentSnack(phoneDown, reach) {
     phone.position.lerpVectors(heldPhone, benchPhone, phoneDown);
     lowerPhoneArm(phoneDown);
@@ -179,8 +187,31 @@ export function buildPlaza(worldPropsGroup, mats) {
   const right = cupcake(snackTable, .49, .81, -.14);
   const residentSnack = cupcake(bench, 1.72, .75, .36);
   const snackFood = { left: left.food, right: right.food, resident: residentSnack.food };
+
+  // ゴニャニが来ると、ひたいに冷や汗（相関図：ゴニャニは「不良…」）。
+  const sweat = scaled(head, round, createCelMaterial('#BFE6F8', '#9ACDE8', '#77A9C8'), .5, .3, .52, .055, .085, .045);
+  sweat.visible = false;
+  // 忙しい現代人の、日記（夜にベンチでひらく）と、出前の紙袋。
+  const paper = createCelMaterial('#F4ECDA', '#E2D5B8', '#BBA986');
+  const diary = new THREE.Group();
+  scaled(diary, box, createCelMaterial('#7E9BC2', '#6381A8', '#4B6386'), 0, 0, 0, .34, .035, .26);
+  scaled(diary, box, paper, 0, .022, 0, .31, .012, .23);
+  diary.position.set(1.15, .63, .1);
+  diary.rotation.y = -.35;
+  diary.visible = false;
+  bench.add(diary);
+  const deliveryBag = new THREE.Group();
+  const kraft = createCelMaterial('#D9B98C', '#C29E6E', '#9C7A50');
+  scaled(deliveryBag, box, kraft, 0, .2, 0, .34, .4, .22);
+  scaled(deliveryBag, box, kraft, 0, .44, 0, .3, .08, .2);
+  scaled(deliveryBag, box, createCelMaterial('#E2725B', '#C75844', '#9C4333'), 0, .22, .112, .16, .12, .01);
+  deliveryBag.position.set(-1.9, 0, .95);
+  deliveryBag.rotation.y = .4;
+  deliveryBag.visible = false;
+  bench.add(deliveryBag);
   return {
     bench, resident, head, headPerches, phone, snackTable, center,
     left: left.dish, right: right.dish, residentSnack: residentSnack.dish, snackFood, poseResidentSnack, poseResidentPhoto,
+    poseResidentWave, sweat, diary, deliveryBag,
   };
 }

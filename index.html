@@ -14,7 +14,7 @@
 
   <link rel="stylesheet" href="./styles/app.css?v=15" />
   <link rel="stylesheet" href="./styles/nap-hunt.css?v=3" />
-  <link rel="stylesheet" href="./styles/meadow.css?v=2" />
+  <link rel="stylesheet" href="./styles/meadow.css?v=3" />
 </head>
 <body>
 
@@ -25,6 +25,8 @@
     <!-- Crisp Floating Speech Bubble (Clamped inside Viewport Edges) -->
     <div id="speechBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
     <div id="plazaBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
+    <!-- 仲間（ドドジ・ワワ・ミテイ）のふきだし。ゴンニョンイや相方のふきだしとは別に出す。 -->
+    <div id="friendBubble" class="speech-bubble hidden glass-panel border-2 border-[#222532] rounded-2xl px-3 py-1.5 text-xs sm:text-sm font-extrabold text-[#222532] whitespace-nowrap shadow-md"></div>
     <!-- ひろったものを、キャラの頭の上に小さく出す -->
     <div id="pickupLabel" class="pickup-label hidden" aria-live="polite"></div>
     <!-- つりの糸の張り（左＝ゆるい、まん中の黄色＝ちょうどいい、右＝切れそう）と、寄ってきた分 -->
@@ -168,7 +170,10 @@
     <ul id="notebookFinds" class="notebook-list compact"></ul>
     <h3>つれたもの</h3>
     <ul id="notebookFish" class="notebook-list compact"></ul>
+    <h3>なかま図鑑 <small class="notebook-sub">（ドドジの観察メモ）</small></h3>
+    <ul id="notebookFriends" class="friend-cards"></ul>
     <h3>とどいた手紙</h3>
+    <p id="notebookLettersNote" class="notebook-sub" hidden>どうやら、ドドジの観察ノートの切れはしらしい。</p>
     <ol id="notebookLetters" class="notebook-letters"></ol>
   </dialog>
 
@@ -379,6 +384,6 @@
     </div>
   </aside>
 
-  <script type="module" src="./src/app.js?v=57"></script>
+  <script type="module" src="./src/app.js?v=58"></script>
 </body>
 </html>

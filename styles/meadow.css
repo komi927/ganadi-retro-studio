@@ -188,3 +188,45 @@
   .notebook-list li { padding: 5px 6px; gap: 6px; }
   .notebook-icon { width: 26px; height: 26px; font-size: 15px; }
 }
+/* なかま図鑑。会った子は、ドドジの観察メモのカード */
+.notebook-sub { font-size: 11px; font-weight: 700; color: #7a6a4f; margin: 0 0 4px; }
+.friend-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+.friend-card {
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid #d8cdb2;
+  background: repeating-linear-gradient(#fffdf6 0 19px, #f3ead6 19px 20px);
+}
+.friend-card.todo {
+  border-style: dashed;
+  border-color: #c9d6c2;
+  background: #f5f3ea;
+  color: #6d7468;
+}
+.friend-head { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }
+.friend-head .notebook-icon { grid-row: span 2; }
+.friend-card.done .notebook-icon { background: #fde7c7; box-shadow: inset 0 0 0 2px #e8b468; }
+.friend-card.todo .notebook-icon { color: #a3a89a; font-weight: 800; font-size: 14px; }
+.friend-head b { font-size: 13px; line-height: 1.25; }
+.friend-head small { font-size: 11px; line-height: 1.35; color: #7a6a4f; font-weight: 700; }
+.friend-card.todo .friend-head small { color: #858b7f; font-weight: 600; }
+.friend-traits, .friend-relations {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 11.5px;
+  line-height: 20px;
+  color: #4a3f2c;
+}
+.friend-traits li::before { content: '・'; }
+.friend-relations li { display: flex; gap: 6px; flex-wrap: wrap; }
+.friend-relations span { color: #7a6a4f; font-weight: 700; }
+.friend-relations q { quotes: '「' '」'; }
+.friend-unknown { color: #9a9f92; font-size: 11px; }

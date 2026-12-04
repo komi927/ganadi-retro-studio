@@ -2,28 +2,36 @@ import { THREE } from './three.js';
 import { MAX_CAMERA_DISTANCE, RAD, WORLD_HALF, clamp } from './math.js?v=3';
 // カメラが下がってよい高さ（これより下は地面の中）。
 const CAMERA_MIN_Y = .35;
+// 6月20日はガナディの誕生日（原作の設定）。?today=MMDD で、ほかの日にためせる。
+const isBirthday = (() => {
+  const forced = new URLSearchParams(location.search).get('today');
+  if (forced && /^\d{4}$/.test(forced)) return forced === '0620';
+  const now = new Date();
+  return now.getMonth() === 5 && now.getDate() === 20;
+})();
 import {
   playSfx, setAudioEnabled, setAudioScene, setBgmEnabled, setCampfireSound, setRainSound, toggleAudio, toggleBgm,
 } from './audio.js?v=13';
 import { CHARACTERS, FLOOR_POSES } from './characters/design.js?v=2';
-import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=5';
-import { StudioCharacter } from './characters/character.js?v=29';
+import { buildSharedAssets, buildGonyaniAssets } from './characters/assets.js?v=6';
+import { StudioCharacter } from './characters/character.js?v=30';
 import { globalRenderUniforms } from './graphics/materials.js';
 import { createRenderPipeline } from './graphics/renderer.js?v=14';
-import { createWorld } from './world/scene.js?v=41';
+import { createWorld } from './world/scene.js?v=42';
 import { BENCH_REACH, createBenchClimb } from './world/bench-climb.js?v=2';
 import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
 import { createNapHunt } from './world/nap-hunt.js?v=22';
-import { createMeadowPlay } from './world/meadow-play.js?v=13';
+import { createMeadowPlay } from './world/meadow-play.js?v=14';
 import { createRainPlay } from './world/rain-play.js?v=6';
 import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt, phaseAt } from './world/daytime.js?v=2';
-import { createHabitPlay } from './world/habit-play.js?v=9';
+import { createHabitPlay } from './world/habit-play.js?v=10';
 import { createNightPlay } from './world/night-play.js?v=2';
+import { createFriends } from './world/friends.js?v=1';
 import { combinePlays } from './world/plays.js?v=1';
 import { keepOutOfPond } from './world/pond.js?v=1';
-import { createNotebook } from './ui/notebook.js?v=3';
+import { createNotebook } from './ui/notebook.js?v=4';
 import { createFootprints } from './world/footprints.js?v=12';
 import { createWorldInteractions, movePlayer, resolveGroundContact, updateCrowd } from './world/physics.js?v=22';
 import { createTransparentPng } from './export/png.js';
@@ -58,6 +66,30 @@ function initApp() {
       else if (actor && actor === companion) setPlazaReply('companion', text, duration);
     },
     echo(point, text, duration, scale) { setPlazaReply({ point }, text, duration, scale); },
+    // ほりほりで、もぐらのかわりにドドジが顔を出す。
+    friendPop: (at, actor) => friendsPlay.popAt(at, actor),
+    // 仲間がその場所で話す（仲間用のふきだし。ゴンニョンイや相方のふきだしとはぶつからない）。
+    talk(point, text, duration = 2.4) {
+      friendTalk = { point: point.clone(), remaining: duration };
+      friendBubbleEl.textContent = text;
+      friendBubbleEl.classList.remove('hidden');
+    },
+    // なかま図鑑に会った子を記録する。はじめてなら知らせて true。
+    metFriend(id) {
+      const friend = notebook.meetFriend(id);
+      if (!friend) return false;
+      showToast(`📒 なかま図鑑に「${friend.icon} ${friend.name}」`);
+      playSfx('stamp');
+      return true;
+    },
+    // なかま図鑑：仲間どうしの関係の場面を見た（相関図のメモが増える）。
+    witness(key) {
+      if (!notebook.witness(key)) return false;
+      showToast('📒 なかま図鑑に、相関メモが書きたされた');
+      return true;
+    },
+    // 6月20日はガナディの誕生日（?today=0620 で試せる）。
+    get isBirthday() { return isBirthday; },
     toast: (text) => showToast(text),
     stamp: (id) => stamp(id),
     sfx: (type, options) => playSfx(type, options),
@@ -104,6 +136,7 @@ function initApp() {
       showToast(text);
       if (result?.best) showToast(`${fish.name}、いちばん大きい記録！`);
       if (fish.id !== 'boot' && appState.night) stamp('nightFishing');
+      friendsPlay.onCatch(fish);
       return result;
     },
     fishCount: (id) => notebook.fishCount(id),
@@ -144,7 +177,9 @@ function initApp() {
   const habitPlay = createHabitPlay({ world, effects: playEffects });
   // 夜と明け方の遊び（流れ星・ホタル・フクロウ・あさつゆ）。
   const nightPlay = createNightPlay({ world, effects: playEffects });
-  const plays = combinePlays([rainPlay, habitPlay, meadowPlay, nightPlay]);
+  // 原作の仲間たち（ドドジ・ミテイ・ワワ）。
+  const friendsPlay = createFriends({ world, effects: playEffects });
+  const plays = combinePlays([rainPlay, habitPlay, meadowPlay, nightPlay, friendsPlay]);
 
   // ---- PLAYABLE CHARACTERS & AUTONOMOUS CROWD ----
   const characterAssets = { ganadi: assets, gonyani: buildGonyaniAssets(assets) };
@@ -177,6 +212,8 @@ function initApp() {
   let companion = null;
   let companionBeat = null;
   let plazaReply = null;
+  let friendTalk = null;
+  const friendBubbleEl = document.getElementById('friendBubble');
   const plazaState = { snack: 0, attention: 0, focus: null };
   const snackActions = ['🍓 いちごをのせる', '🍰 おやつを分ける', '↺ もう一度つくる'];
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
@@ -338,7 +375,7 @@ function initApp() {
     plazaReply = speaker ? { speaker, remaining: duration } : null;
     plazaBubbleEl.textContent = text || '';
     plazaBubbleEl.classList.toggle('hidden', !speaker);
-    const echo = typeof speaker === 'object' && speaker !== null;
+    const echo = typeof speaker === 'object' && speaker !== null && !speaker.talk;
     plazaBubbleEl.classList.toggle('echo', echo);
     plazaBubbleEl.style.setProperty('--echo-scale', String(echo ? scale : 1));
   }
@@ -1651,11 +1688,13 @@ function initApp() {
         cancelPlazaInteraction();
         for (const actor of [player, companion]) playEffects.release(actor);
         world.setLifeVisible(false);
+        friendsPlay.setVisible(false);
         syncAudioScene();
       },
       stop() {
         napHuntPlaying = false;
         world.setLifeVisible(true);
+        friendsPlay.setVisible(true);
         plays.reset(player, companion);
         syncAudioScene();
       },
@@ -1704,8 +1743,13 @@ function initApp() {
     // びんの手紙は、中の手紙を読む。あそび帳にも残る。
     if (kind === 'letter') showToast(`💌「${notebook.letter(result.count)}」`);
     else if (result.first) showToast(`${result.icon} はじめての「${result.name}」をひろった`);
+    // びんの手紙をほり出すと、ドドジが「そのびん、ぼくのメモだ」と顔を出す。
+    if (kind === 'letter' && notebook.hasMet('dodoji')) friendsPlay.onFind(kind, player);
   }
 
+  // ゴンニョンイの気持ち（相関図）：ガナディは「最高の友達！」、ゴニャニは「不良…」でこわい。
+  // だれも来ないと、ため息（実は友達がいない）。
+  const residentMood = { joy: 0, wave: 0, fear: 0, fluster: 0, alone: 0, emote: null };
   function updatePlaza(dt, timeSec) {
     const bench = plaza.bench.position;
     const dx = player.pos.x - bench.x - plaza.resident.position.x;
@@ -1713,20 +1757,61 @@ function initApp() {
     const oldAttention = plazaState.attention;
     const near = Math.hypot(dx, dz) < BENCH_REACH + (oldAttention > 0 ? .3 : 0);
     plazaState.attention = near ? oldAttention + dt : 0;
+    const busyBench = benchClimb.active || snackTime.active || benchPhoto.active || cheekNuzzle.active;
+    const farAway = Math.hypot(dx, dz);
+    // ガナディの名場面の表情に、ゴンニョンイも反応する（ぎゅってして→手をふる、号泣→おろおろ）。
+    if (player.activeEmote !== residentMood.emote) {
+      residentMood.emote = player.activeEmote;
+      if (!player.isGonyani && farAway < 7 && !busyBench) {
+        if (player.activeEmote === 'hug' || player.activeEmote === 'happy') residentMood.joy = 2.4;
+        if (player.activeEmote === 'cry') residentMood.fluster = 2.2;
+      }
+    }
+    const scared = near && player.isGonyani && !busyBench;
+    residentMood.fear = clamp(residentMood.fear + (scared ? dt * 2.2 : -dt * 1.4), 0, 1);
+    residentMood.joy = Math.max(0, residentMood.joy - dt);
+    residentMood.fluster = Math.max(0, residentMood.fluster - dt);
+    residentMood.wave += ((residentMood.joy > 0 && !busyBench ? 1 : 0) - residentMood.wave) * Math.min(1, dt * 6);
+    if (!busyBench && (residentMood.wave > .001 || residentMood.joy > 0)) plaza.poseResidentWave(residentMood.wave, timeSec);
+    plaza.sweat.visible = residentMood.fear > .35;
+    if (plaza.sweat.visible) plaza.sweat.position.y = .3 - ((timeSec * .6) % 1) * .18;
+    // だれも来ないと、ため息（見えるところにいるときだけ）。
+    residentMood.alone = !near && farAway < 16 && !busyBench ? residentMood.alone + dt : 0;
+    if (residentMood.alone > 28 && !plazaReply) {
+      residentMood.alone = 0;
+      setPlazaReply('resident', '…', 2.2);
+    }
+    // 夜は日記をひらき、昼はときどき出前の紙袋が置いてある。
+    plaza.diary.visible = appState.night || appState.evening;
+    plaza.deliveryBag.visible = !appState.night && Math.floor(clock / 160) % 3 === 1;
     const lookingUp = benchClimb.active || plazaState.attention > .24 || snackTime.active || benchPhoto.active;
-    const turn = lookingUp && !benchClimb.active ? clamp(Math.atan2(dx, dz), -.58, .58) : 0;
-    const nod = snackTime.active ? .035 * Math.sin(timeSec * 7) : 0;
+    // ゴニャニからは目をそらして、うつむく。
+    const turn = lookingUp && !benchClimb.active ? clamp(Math.atan2(dx, dz), -.58, .58) * (1 - 1.8 * residentMood.fear) : 0;
+    const nod = snackTime.active ? .035 * Math.sin(timeSec * 7)
+      : residentMood.joy > 0 ? .07 * Math.sin(timeSec * 9) * Math.min(1, residentMood.joy) : 0;
     const follow = Math.min(1, dt * 6);
     const reaction = benchClimb.reaction;
-    plaza.head.rotation.y += (turn - plaza.head.rotation.y) * follow;
-    plaza.head.rotation.x += ((lookingUp ? -.045 + nod - .12 * reaction : .22) - plaza.head.rotation.x) * follow;
+    const fluster = residentMood.fluster > 0 ? Math.sin(timeSec * 11) * .32 * Math.min(1, residentMood.fluster) : 0;
+    plaza.head.rotation.y += (turn + fluster - plaza.head.rotation.y) * follow;
+    plaza.head.rotation.x += ((lookingUp ? -.045 + nod - .12 * reaction + .16 * residentMood.fear : .22) - plaza.head.rotation.x) * follow;
     plaza.head.rotation.z += (-.07 * reaction - plaza.head.rotation.z) * follow;
     const heldPhonePitch = lookingUp ? -1.36 - .15 * reaction : -1.1;
     const phonePitch = THREE.MathUtils.lerp(heldPhonePitch, -Math.PI / 2, snackTime.phoneDown);
     if (!benchPhoto.active) plaza.phone.rotation.x += (phonePitch - plaza.phone.rotation.x) * follow;
     if (!benchClimb.active && !cheekNuzzle.active && !snackTime.active && !benchPhoto.active
-      && oldAttention < .65 && plazaState.attention >= .65 && !plazaReply) {
-      setPlazaReply('resident', '…', 1.7);
+      && oldAttention < .65 && plazaState.attention >= .65) {
+      playEffects.metFriend('resident');
+      const free = !plazaReply || plazaReply.speaker === 'resident';
+      if (player.isGonyani) {
+        // 「不良…」：小さな声で「…」と、目をそらす。
+        if (free) setPlazaReply('resident', '…', 1.7);
+        playEffects.witness('residentGonyani');
+      } else {
+        // 「最高の友達！」：スマホを置いて、両手をパタパタ。
+        if (free) setPlazaReply('resident', '♡', 1.9);
+        residentMood.joy = 2.6;
+        playEffects.witness('residentGanadi');
+      }
     }
     syncPlazaAction();
   }
@@ -1987,6 +2072,15 @@ function initApp() {
         _projVec.y += .3 + (1.3 - pickupTimer) * .35;
         projectBubble(pickupEl, _projVec);
         pickupEl.style.opacity = String(Math.min(1, pickupTimer * 2.5));
+      }
+    }
+    if (friendTalk) {
+      friendTalk.remaining -= dt;
+      if (friendTalk.remaining <= 0) {
+        friendTalk = null;
+        friendBubbleEl.classList.add('hidden');
+      } else {
+        projectBubble(friendBubbleEl, _projVec.copy(friendTalk.point), true);
       }
     }
     if (plazaReply) {
