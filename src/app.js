@@ -133,7 +133,15 @@ function initApp() {
       if (fish.id === 'boot') text = '👢 長ぐつがつれた…';
       else if (count > 1) text = `${fish.icon} ${fish.name}が${count}ひき いっぺんに！`;
       else if (perfect) text = `✨ ${fish.name}（${size}cm）を きれいに つりあげた！`;
-      showToast(text);
+      // はじめての魚は「はじめて！」と、金色のお知らせで出す。
+      const first = Boolean(result?.first);
+      if (first) {
+        if (fish.id === 'boot') text = '🆕 はじめての 長ぐつ…';
+        else if (count > 1) text = `🆕 はじめて つれた！ ${fish.icon} ${fish.name}が${count}ひき`;
+        else text = `🆕 はじめて つれた！ ${fish.icon} ${fish.name}（${size}cm）`;
+        playSfx('stamp');
+      }
+      showToast(text, first ? 'first' : '');
       if (result?.best) showToast(`${fish.name}、いちばん大きい記録！`);
       if (fish.id !== 'boot' && appState.night) stamp('nightFishing');
       friendsPlay.onCatch(fish);
@@ -297,31 +305,33 @@ function initApp() {
   // 続けて出たお知らせは、前のものを少し読めてから順に出す。
   const toastQueue = [];
   let toastBusyUntil = 0;
-  function renderToast(msg) {
+  // kind: 'first' は、はじめての魚（金色で、少し長く出す）。
+  function renderToast(msg, kind = '') {
     const container = document.getElementById('toastContainer');
     const el = document.createElement('div');
     el.className = 'toast-anim glass-panel pixel-card rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold text-[#222532]';
+    if (kind) el.classList.add(`toast-${kind}`);
     el.textContent = msg;
     container.innerHTML = '';
     container.appendChild(el);
-    toastBusyUntil = performance.now() + 1300;
+    toastBusyUntil = performance.now() + (kind === 'first' ? 2600 : 1300);
   }
-  function showToast(msg) {
+  function showToast(msg, kind = '') {
     const wait = toastBusyUntil - performance.now();
     if (wait <= 0 && !toastQueue.length) {
-      renderToast(msg);
+      renderToast(msg, kind);
       return;
     }
-    if (toastQueue.includes(msg)) return;
-    toastQueue.push(msg);
+    if (toastQueue.some((entry) => entry.msg === msg)) return;
+    toastQueue.push({ msg, kind });
     if (toastQueue.length > 4) toastQueue.shift();
     if (toastQueue.length === 1) setTimeout(flushToast, Math.max(0, wait));
   }
   function flushToast() {
-    const msg = toastQueue.shift();
-    if (!msg) return;
-    renderToast(msg);
-    if (toastQueue.length) setTimeout(flushToast, 1300);
+    const entry = toastQueue.shift();
+    if (!entry) return;
+    renderToast(entry.msg, entry.kind);
+    if (toastQueue.length) setTimeout(flushToast, entry.kind === 'first' ? 2600 : 1300);
   }
 
   const notebook = createNotebook();
@@ -346,13 +356,27 @@ function initApp() {
     const { data } = fishGauge;
     const show = Boolean(data) && appState.mode === 'world';
     fishGaugeEl.classList.toggle('hidden', !show);
+    fishGauge.fixed = false;
     if (!show) return;
     fishGauge.needle.style.left = `${(data.tension * 100).toFixed(1)}%`;
     fishGauge.fill.style.width = `${(data.progress * 100).toFixed(1)}%`;
     if (fishGaugeEl.dataset.zone !== data.zone) fishGaugeEl.dataset.zone = data.zone;
     fishGaugeEl.classList.toggle('warn', Boolean(data.warn));
     fishGaugeEl.classList.toggle('rough', Boolean(data.rough));
-    projectBubble(fishGaugeEl, fishGauge.pos.copy(fishGauge.anchor));
+    // ふだんは、押しているボタンのすぐ上に出す（画面上の説明や、頭の上のふきだしと重ならない）。
+    // ボタンが見えないとき（表情メニューを開いているときなど）だけ、キャラと浮きの間に出す。
+    const button = document.getElementById('btnPlazaAction');
+    const rect = button && !button.classList.contains('hidden') && getComputedStyle(button).visibility !== 'hidden'
+      ? button.getBoundingClientRect() : null;
+    if (rect && rect.width > 0) {
+      const wrap = viewportWrap.getBoundingClientRect();
+      fishGaugeEl.style.left = `${Math.round(rect.left + rect.width / 2 - wrap.left)}px`;
+      fishGaugeEl.style.top = `${Math.round(rect.top - wrap.top - 8)}px`;
+      fishGaugeEl.style.visibility = '';
+      fishGauge.fixed = true;
+    } else {
+      projectBubble(fishGaugeEl, fishGauge.pos.copy(fishGauge.anchor));
+    }
   }
 
   const pickupEl = document.getElementById('pickupLabel');
@@ -1885,6 +1909,80 @@ function initApp() {
     companion.updateAnimation(dt, speed, speed > 3.8, false);
   }
 
+  // 頭の上のふきだし・ひろったものの札・つりのメーターが、画面上の説明（トースト）やおたがいに
+  // 重ならないよう、上か下へずらす。先に並べたものほど動かさない（主人公のふきだし→相方→仲間→札）。
+  // ずらす量はなめらかに変える（カメラが動いても、がたがたしない）。
+  const overlayGap = 6;
+  function overlayRect(el) {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }
+  // 画面のボタン類（上のバー・下の操作・仮想パッド）。ふきだしは、これらの上にはかぶせない。
+  const hudBlockers = ['#topHudBar > div', '#characterPicker', '#plazaTools', '#btnToggleHud', '#sceneActions button',
+    '#mobileEmoteBar', '#formMenu', '#joyZone', '#actionCluster'];
+  function layoutOverlays(dt) {
+    const movers = [speechBubbleEl, plazaBubbleEl, friendBubbleEl, pickupEl];
+    if (!fishGauge.fixed) movers.splice(1, 0, fishGaugeEl);
+    const isShown = (el) => el && !el.classList.contains('hidden') && el.style.visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+    const active = movers.filter((el) => {
+      if (isShown(el)) return true;
+      if (el) el.dodge = 0;
+      return false;
+    });
+    if (!active.length) return;
+    const wrap = viewportWrap.getBoundingClientRect();
+    const toRel = (r) => ({ left: r.left - wrap.left, right: r.right - wrap.left, top: r.top - wrap.top, bottom: r.bottom - wrap.top });
+    const placed = [];
+    const toast = document.querySelector('#toastContainer > div');
+    if (toast && +getComputedStyle(toast).opacity > .1) placed.push(toRel(overlayRect(toast)));
+    if (fishGauge.fixed && !fishGaugeEl.classList.contains('hidden')) placed.push(toRel(overlayRect(fishGaugeEl)));
+    let bottomLimit = graphics.height - 120;
+    for (const el of document.querySelectorAll(hudBlockers.join(','))) {
+      if (el.hidden || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const rel = toRel(r);
+      placed.push(rel);
+      // 下の操作ボタンより下へは、ふきだしをずらさない。
+      if (el.matches('#sceneActions button') && rel.top > graphics.height * .45) bottomLimit = Math.min(bottomLimit, rel.top - 4);
+    }
+    const topLimit = 8;
+    for (const el of active) {
+      const baseTop = parseFloat(el.style.top);
+      if (!Number.isFinite(baseTop)) continue;
+      // このフレームで頭の上に置きなおした、もとの位置（ふきだしのしっぽの分だけ下に余白）。
+      const own = toRel(overlayRect(el));
+      const tail = el === pickupEl || el === fishGaugeEl ? 2 : 9;
+      const base = { left: own.left - overlayGap, right: own.right + overlayGap, top: own.top - overlayGap, bottom: own.bottom + tail };
+      // 動かさない位置と、横に重なる相手それぞれの「すぐ上」「すぐ下」を候補にして、
+      // だれにも重ならず画面に収まるうちで、いちばん動きの小さい位置を選ぶ。
+      const overlapArea = (dy) => placed.reduce((sum, o) => {
+        const w = Math.min(base.right, o.right) - Math.max(base.left, o.left);
+        const h = Math.min(base.bottom + dy, o.bottom) - Math.max(base.top + dy, o.top);
+        return w > 0 && h > 0 ? sum + w * h : sum;
+      }, 0);
+      const candidates = [0];
+      for (const o of placed) {
+        if (base.right <= o.left || base.left >= o.right) continue;
+        candidates.push(o.top - base.bottom, o.bottom - base.top);
+      }
+      let dy = 0, best = Infinity;
+      for (const c of candidates) {
+        const inside = base.top + c >= topLimit && base.bottom + c <= bottomLimit;
+        const score = overlapArea(c) * 1000 + (inside ? 0 : 1e5) + Math.abs(c);
+        if (score < best) { best = score; dy = c; }
+      }
+      // 重なっているときは、すぐによける。重なりがとけて戻るときだけ、なめらかに。
+      const current = el.dodge || 0;
+      el.dodge = overlapArea(current) > 0 ? dy : current + (dy - current) * Math.min(1, dt * 12);
+      if (Math.abs(el.dodge - dy) < .5) el.dodge = dy;
+      el.style.top = `${Math.round(baseTop + el.dodge)}px`;
+      placed.push({ ...base, top: base.top + el.dodge, bottom: base.bottom + el.dodge });
+    }
+  }
+
   function projectBubble(element, worldPos, hideOutside = false) {
     worldPos.project(camera);
     const rawX = (worldPos.x * .5 + .5) * graphics.width;
@@ -2099,6 +2197,7 @@ function initApp() {
         projectBubble(plazaBubbleEl, _projVec, true);
       }
     }
+    layoutOverlays(dt);
   }
 
   let lastNow = 0;
@@ -2143,7 +2242,7 @@ function initApp() {
   setSnackStage(0);
   if (new URLSearchParams(location.search).get('play') === 'nap') napHunt.start();
   // はじめて来た人に、遊びの探し方をひとことだけ伝える。
-  else if (notebook.empty) setTimeout(() => showToast('📒 広場のあちこちに、ちいさな遊びがあるよ（記録は「あそび帳」）'), 2600);
+  else if (notebook.empty) setTimeout(() => { if (!napHunt.active) showToast('📒 広場のあちこちに、ちいさな遊びがあるよ（記録は「あそび帳」）'); }, 2600);
   requestAnimationFrame(animate);
 }
 

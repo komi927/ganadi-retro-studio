@@ -18,6 +18,12 @@
 }
 .pickup-label.hidden,
 .clean-view .pickup-label { display: none; }
+/* はじめての魚のお知らせ（金色で、少し長く出る） */
+#toastContainer .toast-first {
+  background: #ffe08a;
+  border-color: #222532;
+  animation-duration: 3s;
+}
 
 /* テントでひと休みするときの暗転 */
 #sceneFade {
