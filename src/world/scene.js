@@ -1,10 +1,10 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
-import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js?v=3';
+import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js?v=4';
 import { playSfx } from '../audio.js?v=13';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { SWING, buildWoodland, placePoint } from './woodland.js?v=11';
-import { buildPlaza } from './plaza.js?v=11';
+import { buildPlaza } from './plaza.js?v=12';
 import { resolveGroundContact } from './physics.js?v=22';
 import { applyGlowBlending, createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';
@@ -494,6 +494,8 @@ export function createWorld(worldScene, charScene, mats) {
     ...[-1.32, 0, 1.32].map((offset) => ({ x: benchX + offset, z: benchZ, r: .75 })),
     { x: benchX, z: benchZ + 1.2, r: 1.1 },
     { x: plaza.snackTable.position.x, z: plaza.snackTable.position.z, r: .59 },
+    // 白いごはんの器。ガナディは跳ねて食べるが、通りぬけはしない（ゴニャニや仲間もぶつかる）。
+    { x: riceState.pos.x, z: riceState.pos.z, r: .44, h: .62, noStand: true },
   ];
   const snowmen = createSnowmen({ parent: worldPropsGroup, shadowParent: worldMeadowGroup, obstacles });
   const snowfall = createSnowfall(worldPropsGroup);

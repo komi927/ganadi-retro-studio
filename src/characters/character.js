@@ -237,7 +237,7 @@ export class StudioCharacter {
     // ガナディは、おしりの低いところから後ろへ短く出て先がちょんと上がる細いしっぽ（公式絵どおり）。
     // ゴニャニは毛束が逆立った短いしっぽ。どちらもローポリ版となめらか版を切りかえる。
     this.tailPivot = new THREE.Group();
-    this.tailPivot.position.set(this.isGonyani ? 0.3 * S : 0, (this.isGonyani ? 8.0 : 6.2) * S, (this.isGonyani ? -5.6 : -7.9) * S);
+    this.tailPivot.position.set((this.isGonyani ? 0.3 : 1.0) * S, (this.isGonyani ? 8.0 : 5.4) * S, (this.isGonyani ? -5.6 : -7.5) * S);
 
     this.tailMesh = makePart('Tail', 'tailSingle', 'tailSingle', mats.fur);
     this.tailPivot.add(this.tailMesh);
@@ -1357,7 +1357,7 @@ export class StudioCharacter {
       footLP = footRP = .3;
       earLFlap = earRFlap = .24 + Math.abs(paw) * .12;
       tailWag = Math.sin(age * (this.isGonyani ? 4 : 18)) * (this.isGonyani ? .2 : .55);
-      tailPitch = this.isGonyani ? -.15 : .3;
+      tailPitch = this.isGonyani ? -.15 : -.3;
       if (this.isGonyani) this.setFace('gonyani-stare');
     } else if (pose === 'startle') {
       // びっくりして、両手を上げて後ろへ跳ぶ。
@@ -1396,7 +1396,6 @@ export class StudioCharacter {
       if (!this.isGonyani && !boot) {
         bodyY = Math.abs(Math.sin(age * 7.5)) * .13 * Math.max(0, 1 - age / 2);
         tailWag = Math.sin(age * 16) * .6;
-        tailPitch = .3;
         earLFlap = earRFlap = .25 * Math.abs(Math.sin(age * 7.5));
         this.setFace('happy');
       } else if (!this.isGonyani) {
@@ -1590,11 +1589,13 @@ export class StudioCharacter {
     this.headPivot.rotation.set(headPitch, headYaw, headRoll);
 
     this.tailPivot.position.set(
-      this.isGonyani ? 0.3 * S : 0,
-      THREE.MathUtils.lerp(this.isGonyani ? 8.0 : 6.2, this.isGonyani ? 12.6 : 13.0, qb) * S,
-      THREE.MathUtils.lerp(this.isGonyani ? -5.6 : -7.9, this.isGonyani ? -11.4 : -11.9, qb) * S
+      (this.isGonyani ? 0.3 : 1.0) * S,
+      THREE.MathUtils.lerp(this.isGonyani ? 8.0 : 5.4, this.isGonyani ? 12.6 : 12.4, qb) * S,
+      THREE.MathUtils.lerp(this.isGonyani ? -5.6 : -7.5, this.isGonyani ? -11.4 : -12.0, qb) * S
     );
-    this.tailPivot.rotation.set(tailPitch, tailWag, 0);
+    // ガナディのしっぽは体に沿って立っているので、左右へ傾けてふる（ワイパーのように）。
+    if (this.isGonyani) this.tailPivot.rotation.set(tailPitch, tailWag, 0);
+    else this.tailPivot.rotation.set(tailPitch, tailWag * .3, -tailWag * .8);
     this.tailPivot.visible = !mochi && !bun;
     if (this.isGonyani) this.tailPivot.scale.setScalar(pose === 'wary' ? 1.34 : 1);
     if (floorPose) {

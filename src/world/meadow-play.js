@@ -1,7 +1,7 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { applyGlowBlending } from './snowfall.js?v=1';
-import { createFishing } from './fishing.js?v=2';
+import { createFishing } from './fishing.js?v=3';
 import { ISLET, PIER, POND, inPondWater, onIslet, onPier, pondLevel } from './pond.js?v=1';
 
 const { smoothstep, euclideanModulo, clamp, lerp } = THREE.MathUtils;

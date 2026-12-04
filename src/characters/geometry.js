@@ -138,20 +138,40 @@ export function createLowPolyLathe(ringSpecs, profileXY, rx, rz, flat = true) {
 }
 
 /**
- * ガナディのしっぽ。公式絵のように、おしりの低いところから後ろへ短く出て少し横へ流れ、
- * 先がちょんと上に返る細いしっぽ。先っぽは二またに小さく割れている（絵の毛先）。
- * ふさふさの巻き尾ではない。flat=true でローポリ、false でなめらか版。
+ * ガナディのしっぽ（公式ぬいぐるみの形）。おしりの少し上に、上へ立つ長めのふくらみと、
+ * その下で横へ出る小さなふくらみがあり、あいだに食いこみがある（ミトンのような形）。
+ * 体に沿うように少し後ろへそりながら立つ。flat=true でローポリ、false でなめらか版。
  */
+export const DOG_TAIL_SCALE = 1.1;
+export const DOG_TAIL_UPPER = [
+  [0.00, 0.30, 0.90, 1.22], [0.15, 1.10, -0.60, 1.28], [0.42, 2.30, -1.35, 1.42],
+  [0.72, 3.40, -1.85, 1.38], [0.95, 4.25, -2.15, 1.14],
+];
+export const DOG_TAIL_LOWER = [
+  [0.00, -0.35, 0.60, 1.20], [0.78, -0.60, -1.05, 1.40], [1.30, -0.55, -1.62, 1.16],
+];
 export function createShortDogTail(flat = true) {
   const sides = flat ? 6 : 14;
+  const capRings = flat ? 2 : 4;
   const positions = [];
   const indices = [];
   const up = new THREE.Vector3(0, 1, 0);
-  const V = (p) => new THREE.Vector3(p[0], p[1], p[2]);
 
-  // 中心線と太さの列から、先がとがった管を足す。ky は縦のつぶれ具合。
-  const addTube = (pts, radii, tip, n, ky = .84) => {
+  // 中心線と太さの列から、先が丸い管を足す。ky は縦（ねじれの法線方向）のつぶれ具合。
+  const addTube = (raw, ky = .86) => {
     const first = positions.length / 3;
+    const spec = raw.map((p) => p.map((v) => v * DOG_TAIL_SCALE));
+    const pts = spec.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    const radii = spec.map((p) => p[3]);
+    // 先の丸み：最後の輪の先に、だんだん小さくなる輪を足す。
+    const last = pts[pts.length - 1];
+    const dirEnd = new THREE.Vector3().subVectors(last, pts[pts.length - 2]).normalize();
+    for (let k = 1; k <= capRings; k++) {
+      const a = (k / (capRings + 1)) * Math.PI / 2;
+      pts.push(last.clone().addScaledVector(dirEnd, Math.sin(a) * radii[radii.length - 1 - (k - 1)] * .9));
+      radii.push(Math.cos(a) * spec[spec.length - 1][3]);
+    }
+    const tip = last.clone().addScaledVector(dirEnd, spec[spec.length - 1][3] * .9);
     const t = new THREE.Vector3();
     const side = new THREE.Vector3();
     const normal = new THREE.Vector3();
@@ -163,8 +183,8 @@ export function createShortDogTail(flat = true) {
       if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
       side.normalize();
       normal.crossVectors(side, t).normalize();
-      for (let i = 0; i < n; i++) {
-        const ang = (i / n) * Math.PI * 2;
+      for (let i = 0; i < sides; i++) {
+        const ang = (i / sides) * Math.PI * 2;
         const c = Math.cos(ang) * radii[s];
         const k = Math.sin(ang) * radii[s] * ky;
         positions.push(
@@ -176,21 +196,21 @@ export function createShortDogTail(flat = true) {
     });
     const tris = [];
     for (let s = 0; s < pts.length - 1; s++) {
-      for (let i = 0; i < n; i++) {
-        const a = first + s * n + i;
-        const b = first + s * n + (i + 1) % n;
-        const c = first + (s + 1) * n + (i + 1) % n;
-        const d = first + (s + 1) * n + i;
+      for (let i = 0; i < sides; i++) {
+        const a = first + s * sides + i;
+        const b = first + s * sides + (i + 1) % sides;
+        const c = first + (s + 1) * sides + (i + 1) % sides;
+        const d = first + (s + 1) * sides + i;
         tris.push(a, b, c, a, c, d);
       }
     }
     const baseIdx = positions.length / 3;
     positions.push(pts[0].x * S, pts[0].y * S, pts[0].z * S);
-    for (let i = 0; i < n; i++) tris.push(baseIdx, first + (i + 1) % n, first + i);
+    for (let i = 0; i < sides; i++) tris.push(baseIdx, first + (i + 1) % sides, first + i);
     const tipIdx = positions.length / 3;
     positions.push(tip.x * S, tip.y * S, tip.z * S);
-    const last = first + (pts.length - 1) * n;
-    for (let i = 0; i < n; i++) tris.push(tipIdx, last + i, last + (i + 1) % n);
+    const lastRing = first + (pts.length - 1) * sides;
+    for (let i = 0; i < sides; i++) tris.push(tipIdx, lastRing + i, lastRing + (i + 1) % sides);
     // 面が内向きなら、この管だけひっくり返す（側面の最初の三角形で判定）。
     const v = (k) => new THREE.Vector3(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]);
     const faceN = new THREE.Vector3().subVectors(v(tris[1]), v(tris[0]))
@@ -202,20 +222,9 @@ export function createShortDogTail(flat = true) {
     indices.push(...tris);
   };
 
-  // 本体：根元（体の中にうまる）→ 後ろ横へ → 先で上に返る。
-  const spine = [[0, -.1, .9], [-.35, 0, -.6], [-1.05, .2, -1.95], [-1.75, .6, -3.0], [-2.2, 1.35, -3.75]].map(V);
-  const end = V([-2.4, 2.05, -4.05]);
-  addTube(spine, [1.35, 1.32, 1.17, 1.0, .82], end, sides, .78);
-
-  // 先っぽの小さな二また。本体の先の向きに、左右へ少しひらく。
-  const dir = new THREE.Vector3().subVectors(end, spine[3]).normalize();
-  const across = new THREE.Vector3().crossVectors(dir, up).normalize();
-  const root = spine[3].clone().lerp(spine[4], .55);
-  [-1, 1].forEach((k) => {
-    const mid = spine[4].clone().addScaledVector(across, k * .3);
-    const tip = end.clone().addScaledVector(dir, .32).addScaledVector(across, k * .44);
-    addTube([root.clone().addScaledVector(across, k * .2), mid], [.58, .5], tip, flat ? 5 : 10, .78);
-  });
+  // 上へ立つ長いふくらみと、その下で横へ出る小さなふくらみ。重なったところが食いこみになる。
+  addTube(DOG_TAIL_UPPER);
+  addTube(DOG_TAIL_LOWER);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

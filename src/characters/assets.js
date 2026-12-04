@@ -6,7 +6,7 @@ import {
   OCT_SQUIRCLE, HEX_RING, HEAD_PROFILE, HEAD_RINGS, ROUND_RING,
   createLowPolyLathe, createShortDogTail, createLowPolyFacePatchGeometry,
   createSuperellipsoidGeometry, createConformalFacePatchGeometry,
-} from './geometry.js?v=3';
+} from './geometry.js?v=4';
 
 function buildBunGeometry(lowPoly) {
   // 正面の外周を左頬から一周。耳の下の折り返しと、高さの違う二つのひだを残す。

@@ -1,4 +1,4 @@
-import { FINDS, FISH, FRIENDS, LETTERS, PLAYS } from '../world/catalog.js?v=4';
+import { FINDS, FISH, FRIENDS, LETTERS, PLAYS } from '../world/catalog.js?v=5';
 
 const STORAGE_KEY = 'ganadi.notebook.v1';
 
