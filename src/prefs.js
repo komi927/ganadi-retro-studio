@@ -23,6 +23,8 @@ export function loadPrefs() {
   }
   // 一日の時刻（秒）。
   if (Number.isFinite(saved.clock) && saved.clock >= 0) prefs.clock = saved.clock;
+  // 最後に遊んでいた時刻（ミリ秒）。しばらくあけて戻ったら、天気を変える。
+  if (Number.isFinite(saved.lastSeen) && saved.lastSeen > 0) prefs.lastSeen = saved.lastSeen;
   return prefs;
 }
 
