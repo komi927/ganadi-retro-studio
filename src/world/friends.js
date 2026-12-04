@@ -27,6 +27,16 @@ const MITEI_HOME = { x: 5.4, z: -10.6 };
 // ワワは風車のまわり。走りまわる輪の中心と、かくれる物かげ。
 const WAWA_HOME = { x: 4.6, z: 14.4 };
 const WAWA_HIDES = [{ x: 4.5, z: 18.2 }, { x: -1.7, z: 21.0 }, { x: 8.2, z: 13.6 }];
+// ワワがやって来て、帰っていく道（風車の裏の小道）。
+const WAWA_EXIT = { x: 9.6, z: 22.4 };
+// 仲間はいつもいるわけではない。ときどき広場へやって来て、しばらくすると帰る（秒）。
+const VISIT = {
+  dodoji: { stay: [150, 260], away: [100, 220] },
+  mitei: { stay: [180, 320], away: [80, 160] },
+  wawa: { stay: [120, 240], away: [120, 260] },
+};
+// ぶつかる大きさ（主人公・相方・ボールが、すり抜けないように）。
+const BODY = { dodoji: { r: .5, h: 1.9 }, mitei: { r: .3, h: .5 }, wawa: { r: .32, h: 1.0 } };
 // 6月20日（ガナディの誕生日）だけ、広場にケーキのテーブルが出る。
 const PARTY = { x: -1.7, z: 2.6 };
 // ゴニャニのおみやげ（獲物のかわりに、ひろいもの）。
@@ -225,6 +235,20 @@ export function createFriends({ world, effects }) {
   })();
 
   const all = [dodoji, mitei, wawa];
+  // 仲間の体も、ぶつかるものにする。いないとき・もぐっているとき・頭に乗っているときは遠くへよけておく。
+  const FAR = 1e6;
+  for (const f of all) {
+    f.radius = BODY[f.id].r;
+    f.ob = { x: FAR, z: FAR, r: BODY[f.id].r, h: BODY[f.id].h, noStand: true, friend: f.id };
+    world.obstacles.push(f.ob);
+  }
+  let lastPlayer = null;
+  let lastCompanion = null;
+  // いる・いない。誕生日（とテスト）は、みんなずっといる。最初の組み合わせは、はじめの1フレームで決める
+  // （作るときには、まだ時間帯が決まっていない）。
+  let stayAll = Boolean(effects.isBirthday);
+  let presenceReady = false;
+  for (const f of all) { f.present = true; f.visit = 0; }
   // ワワのかくれ場所は、実際に立てる地面に寄せておく。
   for (const spot of WAWA_HIDES) {
     if (world.isFree(spot.x, spot.z)) continue;
@@ -253,7 +277,34 @@ export function createFriends({ world, effects }) {
     f.pos.x += tmp.x / d * step;
     f.pos.z += tmp.z / d * step;
     tmp2.copy(f.pos);
-    resolveGroundContact(tmp2, world.obstacles, .3);
+    // 自分の体は、よける相手に入れない。
+    const ownX = f.ob.x;
+    f.ob.x = FAR;
+    resolveGroundContact(tmp2, world.obstacles, f.radius);
+    f.ob.x = ownX;
+    // 主人公と相方の体も、すり抜けずに よける。
+    for (const actor of [lastPlayer, lastCompanion]) {
+      if (!actor || actor.pos.y > BODY[f.id].h) continue;
+      const ax = tmp2.x - actor.pos.x, az = tmp2.z - actor.pos.z;
+      const ad = Math.hypot(ax, az), min = f.radius + .45;
+      if (ad >= min) continue;
+      tmp2.x = actor.pos.x + (ad > .001 ? ax / ad : 1) * min;
+      tmp2.z = actor.pos.z + (ad > .001 ? az / ad : 0) * min;
+    }
+    // ボールは、ころんと けとばす。
+    const ball = world.ballState;
+    if (ball && ball.pos.y < 1.2) {
+      const bx = ball.pos.x - tmp2.x, bz = ball.pos.z - tmp2.z;
+      const bd = Math.hypot(bx, bz), kr = ball.radius + f.radius;
+      if (bd < kr && bd > .001) {
+        ball.pos.x = tmp2.x + bx / bd * kr;
+        ball.pos.z = tmp2.z + bz / bd * kr;
+        const pwr = (2.2 + speed * .7) / Math.sqrt(ball.weight || 1);
+        ball.vel.x = bx / bd * pwr;
+        ball.vel.z = bz / bd * pwr;
+        ball.vel.y = Math.max(ball.vel.y, 2.2 / (ball.weight || 1));
+      }
+    }
     f.pos.x = tmp2.x;
     f.pos.z = tmp2.z;
     // 物にじゃまされて進めないときは、そこで止まったことにする（足ぶみし続けない）。
@@ -303,7 +354,7 @@ export function createFriends({ world, effects }) {
     if (memory.catch && now - memory.catchAt < 60) lines.push(memory.catch === 'boot' ? '長ぐつが釣れたのか。……いや、よかったな。' : '魚が釣れたな。……ゴニャニが狙っているぞ。');
     if (now - memory.cry < 30) lines.push('理由不明の号泣。……またか。記録。');
     if (riding) lines.push('頭に小さいのが乗っている。……とても勇敢だ。');
-    if (wawa.pos.distanceTo(dodoji.pos) < 9) lines.push('ワワに「消えろ」と言われた。元気でなによりだ。');
+    if (wawa.present && wawa.pos.distanceTo(dodoji.pos) < 9) lines.push('ワワに「消えろ」と言われた。元気でなによりだ。');
     if (effects.isBirthday) lines.push('観察記録。今日は6月20日。ガナディ、おめでとう。');
     return pickOne(lines);
   }
@@ -320,11 +371,20 @@ export function createFriends({ world, effects }) {
     let best = null;
     const offer = (act) => { if (!best || act.near < best.near) best = act; };
     const dd = distTo(dodoji, player);
-    if (dodoji.state === 'observe' && dd < 2.3) offer({ id: 'dodoji', label: '👽 ドドジと話す', near: dd - .4 });
+    if (dodoji.present && dodoji.state === 'observe' && dd < 2.3) offer({ id: 'dodoji', label: '👽 ドドジと話す', near: dd - .4 });
     const dm = distTo(mitei, player);
-    if (!riding && ['wander', 'stand', 'brave'].includes(mitei.state) && dm < 1.7) offer({ id: 'mitei', label: '🐹 ミテイにあいさつ', near: dm - .3 });
+    if (mitei.present && !riding && ['wander', 'stand', 'brave'].includes(mitei.state) && dm < 1.7) offer({ id: 'mitei', label: '🐹 ミテイにあいさつ', near: dm - .3 });
     const dw = distTo(wawa, player);
-    if (wawa.state === 'near' && dw < 1.9) offer({ id: 'wawa', label: '🐕 ワワをなでる', near: dw - .3 });
+    if (wawa.present) {
+      if (wawa.state === 'near' && dw < 1.9) {
+        offer({ id: 'wawa', label: '🐕 ワワをなでる', near: dw - .3 });
+      } else if (!player.isGonyani && (wawa.state === 'freeze' || (wawa.state === 'hide' && wawa.hiding)) && dw < 6) {
+        // かくれているワワには、遠くから声をかける（じっと待てば、そばまで来る）。
+        offer({ id: 'wawaCall', label: '🐕 ワワに声をかける', near: dw - .2 });
+      } else if (player.isGonyani && wawa.state === 'attention' && !wawa.bowed && dw < 3.4) {
+        offer({ id: 'wawaStare', label: '👀 ワワを見つめる', near: dw - .2 });
+      }
+    }
     if (party?.lit) {
       const dp = Math.hypot(player.pos.x - PARTY.x, player.pos.z - PARTY.z);
       if (dp < 1.9) offer({ id: 'birthday', label: '🎂 ろうそくを ふーっ', near: dp - .8 });
@@ -338,6 +398,8 @@ export function createFriends({ world, effects }) {
     if (act.id === 'dodoji') startDodoji(player, companion);
     else if (act.id === 'mitei') startMitei(player);
     else if (act.id === 'wawa') startWawa(player, companion);
+    else if (act.id === 'wawaCall') startWawaCall(player);
+    else if (act.id === 'wawaStare') startWawaStare(player);
     else if (act.id === 'birthday') startBirthday(player, companion);
   }
 
@@ -467,6 +529,38 @@ export function createFriends({ world, effects }) {
     }
   }
 
+  // ワワに声をかける：かくれているワワが、おそるおそる出てくる。動かずに待っていれば、なでられるところまで来る。
+  function startWawaCall(player) {
+    current = { id: 'wawaCall', t: 0, step: 0 };
+    player.yaw = Math.atan2(wawa.pos.x - player.pos.x, wawa.pos.z - player.pos.z);
+    lookAt(player, headPoint(wawa, new THREE.Vector3()));
+    effects.bubble(player, 'るん るん', 1.4);
+  }
+
+  function updateWawaCall(dt, player, companion) {
+    const c = current;
+    c.t += dt;
+    if (c.step === 0 && c.t > .7) {
+      c.step = 1;
+      talk(wawa, '…ッ', .9);
+      effects.sfx('chirp', { volume: .4, pitch: 1.7 });
+      wawa.state = 'approach';
+      wawa.t = 0;
+      wawa.calm = 0;
+      wawa.called = true;
+    }
+    if (c.t > 1.4) endPlay(player, companion);
+  }
+
+  // ゴニャニで、直立不動のワワを見つめる（表情「…」と同じ）。ワワは、ぺこっとおじぎする。
+  function startWawaStare(player) {
+    current = { id: 'wawaStare', t: 0 };
+    player.yaw = Math.atan2(wawa.pos.x - player.pos.x, wawa.pos.z - player.pos.z);
+    lookAt(player, headPoint(wawa, new THREE.Vector3()));
+    effects.bubble(player, '…', 1.6);
+    wawa.stared = 2.6;
+  }
+
   // ガナディの誕生日：ろうそくを吹き消すと、仲間たちがお祝いに集まってくる。
   function startBirthday(player) {
     current = { id: 'birthday', t: 0, step: 0 };
@@ -527,7 +621,7 @@ export function createFriends({ world, effects }) {
   // ガナディの名場面の表情に、それぞれの性格で反応する。
   function reactToEmote(player, emote, now) {
     if (player.isGonyani) return;
-    const near = (f, r) => distTo(f, player) < r;
+    const near = (f, r) => f.present && distTo(f, player) < r;
     if (emote === 'hug') {
       // ドドジはそばへ来て観察。ミテイは勇敢にかけよる。ワワはびくっとして物かげへ。
       if (near(dodoji, 9) && dodoji.state === 'observe') careFor(player, 'side');
@@ -535,7 +629,7 @@ export function createFriends({ world, effects }) {
       if (near(wawa, 7) && !wawa.friendly) scareWawa();
     } else if (emote === 'cry') {
       memory.cry = now;
-      if (near(dodoji, 10) && dodoji.state === 'observe') careFor(player, 'cry');
+      if (!dodoji.present || (near(dodoji, 10) && dodoji.state === 'observe')) careFor(player, 'cry');
       if (near(wawa, 7)) scareWawa();
     } else if (emote === 'happy') {
       // るんるんのダンスには、ミテイも小さな体をゆらして、いっしょに。
@@ -555,6 +649,8 @@ export function createFriends({ world, effects }) {
     if (dodoji.care > 0) return;
     dodoji.care = 20;
     const spot = freeNear(player.pos, why === 'side' ? 1.6 : 2.4) ?? { x: player.pos.x + 2, z: player.pos.z + 1 };
+    // 広場にいなくても、号泣やドジには、地面からひょっこり来る（観察者なので）。
+    if (!dodoji.present) { summonDodoji(spot, why); return; }
     if (Math.hypot(spot.x - dodoji.pos.x, spot.z - dodoji.pos.z) < 6) {
       dodoji.state = 'walkCare';
       dodoji.t = 0;
@@ -586,6 +682,7 @@ export function createFriends({ world, effects }) {
 
   function updateDodoji(dt, t, player) {
     const f = dodoji;
+    if (!f.present) return;
     f.t += dt;
     f.next -= dt;
     f.care = Math.max(0, f.care - dt);
@@ -623,6 +720,8 @@ export function createFriends({ world, effects }) {
       f.body.position.y = -2.1 * k * k;
       f.mound.visible = true;
       if (k >= 1) {
+        // 帰るときは、そのまま地面の下へ（しばらく広場に来ない）。
+        if (f.reason === 'leave') { vanish(f); return; }
         f.pos.set(f.target.x, 0, f.target.z);
         f.state = 'up';
         f.t = 0;
@@ -675,8 +774,25 @@ export function createFriends({ world, effects }) {
 
   function updateMitei(dt, t, player) {
     const f = mitei;
+    if (!f.present) {
+      // 夜は巣の中でねている。そばへ行くと、ときどき寝息が聞こえる。
+      const dn = Math.hypot(player.pos.x - f.nest.position.x, player.pos.z - f.nest.position.z);
+      if (effects.night && dn < 2.6 && t - (f.zzz || -99) > 6) {
+        f.zzz = t;
+        effects.talk(tmp.set(f.nest.position.x, .75, f.nest.position.z).clone(), '💤', 1.8);
+      }
+      return;
+    }
     f.t += dt;
     if (f.state === 'ride' || f.state === 'climb') return;
+    if (f.state === 'home') {
+      // 巣へ帰って、箱の中へもぐりこむ。
+      const arrived = walkTo(f, f.goal, 1.3, dt);
+      f.body.rotation.z = arrived ? 0 : Math.sin(t * 16) * .12;
+      f.body.position.y = arrived ? 0 : Math.abs(Math.sin(t * 16)) * .02;
+      if (arrived || f.t > 15) vanish(f);
+      return;
+    }
     if (f.state === 'hop') {
       const k = clamp(f.t / .6, 0, 1);
       f.pos.lerpVectors(f.from, f.goal, k);
@@ -745,7 +861,17 @@ export function createFriends({ world, effects }) {
 
   function updateWawa(dt, t, player, companion) {
     const f = wawa;
+    if (!f.present) return;
     f.t += dt;
+    f.stared = Math.max(0, (f.stared || 0) - dt);
+    f.hiding = false;
+    if (f.state === 'leave') {
+      // 帰るときは、風車の裏の小道へ全力で走っていく。
+      const arrived = walkTo(f, WAWA_EXIT, 4.4, dt);
+      f.body.position.y = Math.abs(Math.sin(t * 18)) * .08;
+      if (arrived || f.t > 12) vanish(f);
+      return;
+    }
     if (f.state === 'pet') {
       // なでられて、ぷるぷる。
       f.body.position.x = Math.sin(t * 60) * .015;
@@ -788,7 +914,7 @@ export function createFriends({ world, effects }) {
         f.ears[0].rotation.x = f.ears[1].rotation.x = -.7;
         f.body.position.x = Math.sin(t * 40) * .006;
         // じっと見つめられる（表情「…」）と、ぺこっ。
-        if (boss === player && player.activeEmote === 'stare' && distTo(f, player) < 3.4) {
+        if (boss === player && (player.activeEmote === 'stare' || f.stared > 0) && distTo(f, player) < 3.4) {
           f.head.rotation.x = .45;
           if (!f.bowed) {
             f.bowed = true;
@@ -838,6 +964,7 @@ export function createFriends({ world, effects }) {
       // 物かげへ走って、大きな耳と顔半分だけのぞかせて、ぷるぷる。
       const arrived = walkTo(f, f.hide, 3.8, dt);
       if (arrived) {
+        f.hiding = true;
         faceActor(f, player, dt, 4);
         f.body.position.x = Math.sin(t * 50) * .01;
         f.ears[0].rotation.x = f.ears[1].rotation.x = Math.sin(t * 6) * .15;
@@ -850,15 +977,18 @@ export function createFriends({ world, effects }) {
       }
     } else if (f.state === 'approach') {
       wayGoal.set(player.pos.x - f.pos.x, 0, player.pos.z - f.pos.z).setLength(Math.max(0, d - 1.25)).add(f.pos);
-      const arrived = walkTo(f, wayGoal, .7, dt);
+      // 声をかけられたときは、少しだけ早足で。
+      const arrived = walkTo(f, wayGoal, f.called ? 1.5 : .7, dt);
       f.body.position.x = Math.sin(t * 45) * .008;
       if (playerSpeed > .25) {
+        f.called = false;
         f.state = 'hide';
         f.t = 0;
         f.hide = hideSpot(player.pos);
       } else if (arrived) {
         f.state = 'near';
         f.t = 0;
+        f.called = false;
       }
     } else if (f.state === 'near') {
       // そばで見上げている（なでられる）。
@@ -885,6 +1015,110 @@ export function createFriends({ world, effects }) {
     return new THREE.Vector3(best.x, 0, best.z);
   }
 
+  // ---------- いる・いない：ときどき広場へやって来て、しばらくすると帰る ----------
+  function vanish(f) {
+    f.present = false;
+    f.root.visible = false;
+    f.visit = rand(...VISIT[f.id].away);
+    f.t = 0;
+    f.party = null;
+    f.body.position.set(0, 0, 0);
+    f.body.rotation.set(0, 0, 0);
+    if (f === dodoji) { f.state = 'observe'; f.mound.visible = false; }
+    if (f === mitei) { f.state = 'wander'; f.pos.set(MITEI_HOME.x, 0, MITEI_HOME.z); }
+    if (f === wawa) { f.state = 'zoom'; f.friendly = false; f.called = false; f.pos.set(WAWA_EXIT.x, 0, WAWA_EXIT.z); }
+  }
+
+  function show(f) {
+    f.present = true;
+    f.root.visible = true;
+    f.visit = rand(...VISIT[f.id].stay);
+    f.t = 0;
+  }
+
+  // ドドジを、地面の下から呼び出す（号泣・ほりほり・びんの手紙・広場へ来るとき）。
+  function summonDodoji(spot, why) {
+    if (!dodoji.present) show(dodoji);
+    burrowTo(dodoji, spot, why, true);
+  }
+
+  function arrive(f, player) {
+    if (f === dodoji) {
+      summonDodoji(nextSpot(player.pos), 'move');
+    } else if (f === mitei) {
+      // 巣の箱から、ぴょこっと出てくる。
+      show(f);
+      f.from = new THREE.Vector3(f.nest.position.x, .25, f.nest.position.z);
+      f.pos.copy(f.from);
+      const spot = freeNear(MITEI_HOME, 1.2) ?? MITEI_HOME;
+      f.goal.set(spot.x, 0, spot.z);
+      f.state = 'hop';
+    } else {
+      // 風車の裏の小道から、走ってくる。
+      show(f);
+      f.pos.set(WAWA_EXIT.x, 0, WAWA_EXIT.z);
+      f.state = 'zoom';
+    }
+  }
+
+  // 帰ってもいいとき：遊んでいる最中や、そばで仲良くしているときは帰らない。
+  function canLeave(f, player) {
+    if (current || f.party) return false;
+    if (f === dodoji) return f.state === 'observe' && f.care <= 0;
+    if (f === mitei) return !riding && ['wander', 'brave'].includes(f.state) && distTo(f, player) > 3.5;
+    return ['zoom', 'hide'].includes(f.state) && distTo(f, player) > 5;
+  }
+
+  function leave(f) {
+    f.t = 0;
+    if (f === dodoji) {
+      burrowTo(dodoji, { x: dodoji.pos.x, z: dodoji.pos.z }, 'leave');
+    } else if (f === mitei) {
+      f.state = 'home';
+      f.goal.set(f.nest.position.x + Math.sin(f.nest.rotation.y) * .5, 0, f.nest.position.z + Math.cos(f.nest.rotation.y) * .5);
+    } else {
+      f.state = 'leave';
+    }
+  }
+
+  function updatePresence(dt, player) {
+    if (!presenceReady) {
+      presenceReady = true;
+      for (const f of all) {
+        const nightOff = f !== dodoji && effects.night;
+        const here = stayAll || (!nightOff && Math.random() < (f === mitei ? .75 : f === dodoji ? .6 : .55));
+        if (here) f.visit = rand(...VISIT[f.id].stay);
+        else { vanish(f); f.visit = rand(30, 90); }
+      }
+    }
+    for (const f of all) {
+      if (stayAll) {
+        if (!f.present) arrive(f, player);
+        continue;
+      }
+      // ミテイとワワは、夜は来ない（ミテイは巣でねている）。
+      const nightOff = f !== dodoji && effects.night;
+      f.visit -= dt;
+      const leaving = (f === dodoji && f.state === 'down' && f.reason === 'leave') || (f === mitei && f.state === 'home') || (f === wawa && f.state === 'leave');
+      if (f.present) {
+        if (!leaving && (f.visit <= 0 || nightOff) && canLeave(f, player)) leave(f);
+      } else if (f.visit <= 0 && !nightOff) {
+        arrive(f, player);
+      }
+    }
+  }
+
+  // 仲間の体の当たり判定を、いまの場所へ。いない・もぐっている・頭の上のときは、遠くへよけておく。
+  function syncBodies() {
+    for (const f of all) {
+      let solid = fx.visible && f.present && f.root.visible && f.pos.y < .3;
+      if (f === dodoji) solid = solid && ['observe', 'walkCare', 'talk'].includes(f.state);
+      if (f === mitei) solid = solid && !riding && !['climb', 'ride', 'hop'].includes(f.state);
+      f.ob.x = solid ? f.pos.x : FAR;
+      f.ob.z = solid ? f.pos.z : FAR;
+    }
+  }
+
   // ゴニャニの相方は、ときどき「おみやげ」を足もとに置いて、ぷいっとそっぽを向く。
   function updateGift(dt, player, companion) {
     giftCooldown -= dt;
@@ -906,6 +1140,9 @@ export function createFriends({ world, effects }) {
     use,
     update(dt, player, companion) {
       const t = performance.now() / 1000;
+      lastPlayer = player;
+      lastCompanion = companion;
+      updatePresence(dt, player);
       if (player.activeEmote !== lastEmote) {
         lastEmote = player.activeEmote;
         reactToEmote(player, lastEmote, t);
@@ -915,26 +1152,32 @@ export function createFriends({ world, effects }) {
       updateMitei(dt, t, player);
       updateWawa(dt, t, player, companion);
       updateGift(dt, player, companion);
-      if (!current) return;
-      if (current.id === 'dodoji') updateDodojiTalk(dt, player, companion, t);
-      else if (current.id === 'mitei') updateMiteiClimb(dt, player);
-      else if (current.id === 'wawa') updateWawaPet(dt, player, companion);
-      else if (current.id === 'birthday') updateBirthday(dt, player, companion);
+      if (current) {
+        if (current.id === 'dodoji') updateDodojiTalk(dt, player, companion, t);
+        else if (current.id === 'mitei') updateMiteiClimb(dt, player);
+        else if (current.id === 'wawa') updateWawaPet(dt, player, companion);
+        else if (current.id === 'wawaCall') updateWawaCall(dt, player, companion);
+        else if (current.id === 'wawaStare') { current.t += dt; if (current.t > 1.8) endPlay(player, companion); }
+        else if (current.id === 'birthday') updateBirthday(dt, player, companion);
+      }
+      syncBodies();
     },
     // ほりほりで、もぐらのかわりにドドジが顔を出す。
     popAt(at, player) {
       const spot = freeNear(at, 1) ?? { x: at.x + .9, z: at.z };
       dodoji.care = Math.max(dodoji.care, 8);
-      burrowTo(dodoji, spot, 'pop', true);
+      summonDodoji(spot, 'pop');
       dodoji.yaw = Math.atan2(player.pos.x - spot.x, player.pos.z - spot.z);
       dodoji.root.rotation.y = dodoji.yaw;
       effects.metFriend('dodoji');
     },
     // ひろったもの。びんの手紙をほり出すと、ドドジが顔を出す。
     onFind(kind, player) {
-      if (kind !== 'letter' || dodoji.state !== 'observe' || dodoji.care > 0) return;
+      if (kind !== 'letter' || (dodoji.present && dodoji.state !== 'observe') || dodoji.care > 0) return;
       dodoji.care = 30;
-      burrowTo(dodoji, freeNear(player.pos, 2.4) ?? { x: player.pos.x + 2, z: player.pos.z }, 'letter');
+      const spot = freeNear(player.pos, 2.4) ?? { x: player.pos.x + 2, z: player.pos.z };
+      if (dodoji.present) burrowTo(dodoji, spot, 'letter');
+      else summonDodoji(spot, 'letter');
     },
     onCatch(fish) {
       memory.catch = fish.id === 'boot' ? 'boot' : 'fish';
@@ -957,6 +1200,11 @@ export function createFriends({ world, effects }) {
     },
     setVisible(visible) {
       fx.visible = visible;
+      syncBodies();
+    },
+    // テスト用：みんなを広場にずっといさせる（false で、ふだんの出入りにもどす）。
+    stay(on = true) {
+      stayAll = on;
     },
     get active() { return Boolean(current); },
     get id() { return current?.id ?? null; },
@@ -968,6 +1216,7 @@ export function createFriends({ world, effects }) {
     get mitei() { return mitei; },
     get wawa() { return wawa; },
     get riding() { return Boolean(riding); },
+    get present() { return { dodoji: dodoji.present, mitei: mitei.present, wawa: wawa.present }; },
     get party() { return party; },
     spots: { dodoji: DODOJI_SPOTS, mitei: MITEI_HOME, wawa: WAWA_HOME, party: PARTY },
   };

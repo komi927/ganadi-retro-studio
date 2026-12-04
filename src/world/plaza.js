@@ -1,6 +1,6 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
-import { createLowPolyLathe, HEX_RING, HEAD_PROFILE } from '../characters/geometry.js?v=3';
+import { createLowPolyLathe, HEX_RING, HEAD_PROFILE } from '../characters/geometry.js?v=4';
 
 export function buildPlaza(worldPropsGroup, mats) {
   const box = ensureFlatNormalAttribute(new THREE.BoxGeometry(1, 1, 1), true);

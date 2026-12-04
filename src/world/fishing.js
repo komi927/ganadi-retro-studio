@@ -7,7 +7,7 @@
 import { THREE } from '../three.js';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { applyGlowBlending } from './snowfall.js?v=1';
-import { FISH, fishWeight } from './catalog.js?v=4';
+import { FISH, fishWeight } from './catalog.js?v=5';
 import { STYLES, startFight, stepFight, zoneOf } from './fishing-rules.js?v=1';
 import { ISLET, PIER, onPier, pondLevel } from './pond.js?v=1';
 
