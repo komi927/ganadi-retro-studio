@@ -4,9 +4,9 @@ import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materi
 import { HEAD_CENTER_Y, HEAD_RX, HEAD_RY, HEAD_RZ, HEAD_P } from './design.js';
 import {
   OCT_SQUIRCLE, HEX_RING, HEAD_PROFILE, HEAD_RINGS, ROUND_RING,
-  createLowPolyLathe, createLowPolyCurvedTail, createLowPolyFacePatchGeometry,
+  createLowPolyLathe, createShortDogTail, createLowPolyFacePatchGeometry,
   createSuperellipsoidGeometry, createConformalFacePatchGeometry,
-} from './geometry.js?v=2';
+} from './geometry.js?v=3';
 
 function buildBunGeometry(lowPoly) {
   // 正面の外周を左頬から一周。耳の下の折り返しと、高さの違う二つのひだを残す。
@@ -198,8 +198,8 @@ export function buildSharedAssets() {
       { y:  0.0, sx: 1.00, sz: 1.00 },
       { y:  4.2, sx: 0.66, sz: 0.66 },
     ], HEX_RING, 2.3, 2.5),
-    // 背中側で短く折り返すしっぽ。
-    tailSingle: createLowPolyCurvedTail(),
+    // おしりの低いところから後ろへ短く出て、先がちょんと上がるしっぽ（公式絵どおり）。
+    tailSingle: createShortDogTail(true),
     // Low-poly 3D props (chunky DS style!)
     halo: ensureFlatNormalAttribute(new THREE.TorusGeometry(6.6 * S, 1.15 * S, 5, 10), true),
     angelWingLobe1: createLowPolyLathe([
@@ -227,7 +227,7 @@ export function buildSharedAssets() {
   // ---- B. SMOOTH SUPERELLIPSOID GEOMETRIES (FOR 1-TAP COMPARISON) ----
   const smoothGeos = {
     ...buildBunGeometry(false),
-    tailSingle: lowGeos.tailSingle,
+    tailSingle: createShortDogTail(false),
     torsoMochi: createLowPolyLathe(mochiRings, HEAD_PROFILE, 15.2, 10.4, false),
     head: createSuperellipsoidGeometry(HEAD_RX, HEAD_RY, HEAD_RZ, HEAD_P, {
       lonSegs: 28, latSegs: 20, cheekBulge: true,
@@ -254,9 +254,6 @@ export function buildSharedAssets() {
     legQuad: createSuperellipsoidGeometry(2.25, 4.3, 2.45, 2.2, {
       lonSegs: 18, latSegs: 14,
     }),
-    tail1: createSuperellipsoidGeometry(1.85, 1.8, 2.3, 2.2, { lonSegs: 18, latSegs: 12 }),
-    tail2: createSuperellipsoidGeometry(1.5, 1.9, 1.75, 2.2, { lonSegs: 18, latSegs: 12 }),
-    tail3: createSuperellipsoidGeometry(1.2, 1.45, 1.25, 2.2, { lonSegs: 18, latSegs: 12 }),
     halo: ensureFlatNormalAttribute(new THREE.TorusGeometry(6.6 * S, 1.05 * S, 12, 28), false),
     angelWingLobe1: createSuperellipsoidGeometry(4.4, 2.4, 1.25, 2.1, { lonSegs: 18, latSegs: 12 }),
     angelWingLobe2: createSuperellipsoidGeometry(3.2, 1.9, 1.15, 2.1, { lonSegs: 18, latSegs: 12 }),

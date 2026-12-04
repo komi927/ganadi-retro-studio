@@ -1,10 +1,10 @@
 import { THREE } from '../three.js';
 import { S, WORLD_HALF, clamp } from '../math.js?v=3';
-import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js';
+import { OCT_SQUIRCLE, createLowPolyLathe } from '../characters/geometry.js?v=3';
 import { playSfx } from '../audio.js?v=13';
 import { createCelMaterial, ensureFlatNormalAttribute } from '../graphics/materials.js';
 import { SWING, buildWoodland, placePoint } from './woodland.js?v=11';
-import { buildPlaza } from './plaza.js?v=10';
+import { buildPlaza } from './plaza.js?v=11';
 import { resolveGroundContact } from './physics.js?v=22';
 import { applyGlowBlending, createSnowfall } from './snowfall.js?v=1';
 import { createSnowmen } from './snowman.js?v=1';

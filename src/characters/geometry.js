@@ -138,79 +138,91 @@ export function createLowPolyLathe(ringSpecs, profileXY, rx, rz, flat = true) {
 }
 
 /**
- * 丸く折り返す短いしっぽを作る。
+ * ガナディのしっぽ。公式絵のように、おしりの低いところから後ろへ短く出て少し横へ流れ、
+ * 先がちょんと上に返る細いしっぽ。先っぽは二またに小さく割れている（絵の毛先）。
+ * ふさふさの巻き尾ではない。flat=true でローポリ、false でなめらか版。
  */
-export function createLowPolyCurvedTail() {
-  const spine = [
-    { x: 0,   y: 0.0, z: -.15, r: 1.85 },
-    { x: .10, y:  .7, z: -1.65, r: 1.80 },
-    { x: .50, y: 2.3, z: -2.85, r: 1.55 },
-    { x: .85, y: 3.8, z: -3.18, r: 1.16 },
-    { x: .70, y: 4.9, z: -2.70, r: .45 },
-  ];
-  const sides = 6;
+export function createShortDogTail(flat = true) {
+  const sides = flat ? 6 : 14;
   const positions = [];
-  const uvs = [];
   const indices = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const V = (p) => new THREE.Vector3(p[0], p[1], p[2]);
 
-  for (let s = 0; s < spine.length; s++) {
-    const cur = spine[s];
-    const prev = spine[Math.max(0, s - 1)];
-    const next = spine[Math.min(spine.length - 1, s + 1)];
-    // Tangent in YZ plane
-    let ty = next.y - prev.y;
-    let tz = next.z - prev.z;
-    const tl = Math.hypot(ty, tz) || 1;
-    ty /= tl; tz /= tl;
-    // Perpendicular normal in YZ plane
-    const ny = -tz;
-    const nz = ty;
-
-    for (let i = 0; i <= sides; i++) {
-      const ang = (i / sides) * Math.PI * 2;
-      const cx = Math.cos(ang) * cur.r;
-      const cyz = Math.sin(ang) * cur.r;
-      positions.push(
-        (cur.x + cx) * S,
-        (cur.y + ny * cyz) * S,
-        (cur.z + nz * cyz) * S
-      );
-      uvs.push(i / sides, s / (spine.length - 1));
+  // 中心線と太さの列から、先がとがった管を足す。ky は縦のつぶれ具合。
+  const addTube = (pts, radii, tip, n, ky = .84) => {
+    const first = positions.length / 3;
+    const t = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    pts.forEach((p, s) => {
+      const prev = pts[Math.max(0, s - 1)];
+      const next = s === pts.length - 1 ? tip : pts[s + 1];
+      t.subVectors(next, prev).normalize();
+      side.crossVectors(t, up);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+      normal.crossVectors(side, t).normalize();
+      for (let i = 0; i < n; i++) {
+        const ang = (i / n) * Math.PI * 2;
+        const c = Math.cos(ang) * radii[s];
+        const k = Math.sin(ang) * radii[s] * ky;
+        positions.push(
+          (p.x + side.x * c + normal.x * k) * S,
+          (p.y + side.y * c + normal.y * k) * S,
+          (p.z + side.z * c + normal.z * k) * S,
+        );
+      }
+    });
+    const tris = [];
+    for (let s = 0; s < pts.length - 1; s++) {
+      for (let i = 0; i < n; i++) {
+        const a = first + s * n + i;
+        const b = first + s * n + (i + 1) % n;
+        const c = first + (s + 1) * n + (i + 1) % n;
+        const d = first + (s + 1) * n + i;
+        tris.push(a, b, c, a, c, d);
+      }
     }
-  }
-
-  const cols = sides + 1;
-  for (let s = 0; s < spine.length - 1; s++) {
-    for (let i = 0; i < sides; i++) {
-      const a = s * cols + i;
-      const b = s * cols + (i + 1);
-      const c = (s + 1) * cols + (i + 1);
-      const d = (s + 1) * cols + i;
-      indices.push(a, c, b, a, d, c);
+    const baseIdx = positions.length / 3;
+    positions.push(pts[0].x * S, pts[0].y * S, pts[0].z * S);
+    for (let i = 0; i < n; i++) tris.push(baseIdx, first + (i + 1) % n, first + i);
+    const tipIdx = positions.length / 3;
+    positions.push(tip.x * S, tip.y * S, tip.z * S);
+    const last = first + (pts.length - 1) * n;
+    for (let i = 0; i < n; i++) tris.push(tipIdx, last + i, last + (i + 1) % n);
+    // 面が内向きなら、この管だけひっくり返す（側面の最初の三角形で判定）。
+    const v = (k) => new THREE.Vector3(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]);
+    const faceN = new THREE.Vector3().subVectors(v(tris[1]), v(tris[0]))
+      .cross(new THREE.Vector3().subVectors(v(tris[2]), v(tris[0])));
+    const outward = v(tris[0]).sub(pts[0].clone().multiplyScalar(S));
+    if (faceN.dot(outward) < 0) {
+      for (let k = 0; k < tris.length; k += 3) [tris[k + 1], tris[k + 2]] = [tris[k + 2], tris[k + 1]];
     }
-  }
+    indices.push(...tris);
+  };
 
-  const base = spine[0];
-  const baseCenter = positions.length / 3;
-  positions.push(base.x * S, base.y * S, base.z * S);
-  uvs.push(.5, 0);
-  for (let i = 0; i < sides; i++) indices.push(baseCenter, i, i + 1);
+  // 本体：根元（体の中にうまる）→ 後ろ横へ → 先で上に返る。
+  const spine = [[0, -.1, .9], [-.35, 0, -.6], [-1.05, .2, -1.95], [-1.75, .6, -3.0], [-2.2, 1.35, -3.75]].map(V);
+  const end = V([-2.4, 2.05, -4.05]);
+  addTube(spine, [1.35, 1.32, 1.17, 1.0, .82], end, sides, .78);
 
-  const tipCenterIdx = positions.length / 3;
-  const tip = spine[spine.length - 1];
-  positions.push(tip.x * S, (tip.y + .18) * S, tip.z * S);
-  uvs.push(0.5, 1.0);
-  const topBase = (spine.length - 1) * cols;
-  for (let i = 0; i < sides; i++) {
-    indices.push(tipCenterIdx, topBase + ((i + 1) % sides), topBase + i);
-  }
+  // 先っぽの小さな二また。本体の先の向きに、左右へ少しひらく。
+  const dir = new THREE.Vector3().subVectors(end, spine[3]).normalize();
+  const across = new THREE.Vector3().crossVectors(dir, up).normalize();
+  const root = spine[3].clone().lerp(spine[4], .55);
+  [-1, 1].forEach((k) => {
+    const mid = spine[4].clone().addScaledVector(across, k * .3);
+    const tip = end.clone().addScaledVector(dir, .32).addScaledVector(across, k * .44);
+    addTube([root.clone().addScaledVector(across, k * .2), mid], [.58, .5], tip, flat ? 5 : 10, .78);
+  });
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(positions.length / 3 * 2).fill(.5), 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  return ensureFlatNormalAttribute(geo, true);
+  return ensureFlatNormalAttribute(geo, flat);
 }
 
 // 頭の前面の三角形に、正面から投影した表情を重ねる。
