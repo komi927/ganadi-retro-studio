@@ -653,77 +653,291 @@ input[type="range"].ganadi-range::-webkit-slider-thumb {
   animation: floatToast 2.3s ease forwards;
 }
 
-/* つりの糸の張りメーター */
-.fish-gauge {
+/* ==================== つりの操作（つりの間だけ、右下に出す） ==================== */
+/* 右手の親指の位置に、大きな丸いボタン（投げる・あわせる・巻く）。その上に、糸の張りの縦のメーター。
+   ボタンのまわりの輪は、魚が寄ってきた分（🐟 が輪をまわる）。 */
+#fishControl {
+  --fc-size: 84px;
+  --fc-quit: 50px;
+  --fg-len: 170px;
   position: absolute;
-  z-index: 19;
-  pointer-events: none;
-  transform: translate(-50%, -100%);
+  z-index: 29;
+  /* 輪と 🐟 がボタンの外に 17px ほど出るので、画面のふちから少し離す */
+  right: calc(26px + var(--sar));
+  bottom: calc(24px + var(--sab));
   display: grid;
-  gap: 3px;
-  padding: 4px 6px;
-  background: rgba(255, 255, 255, .9);
-  border: 2px solid #222532;
-  border-radius: 10px;
-  box-shadow: 0 2px 0 rgba(34, 37, 50, .25);
-  transition: box-shadow .15s ease;
+  grid-template-columns: var(--fc-quit) var(--fc-size);
+  grid-template-areas: ". gauge" "quit main";
+  column-gap: 14px;
+  row-gap: 16px;
+  align-items: end;
+  justify-items: center;
+  pointer-events: none;
 }
-.fish-gauge.hidden {
+#viewportWrap.with-pad #fishControl {
+  right: calc(20px + var(--sar));
+  bottom: calc(20px + var(--sab));
+}
+#fishControl.hidden {
+  display: none;
+}
+/* つりの間は、ジャンプなどの丸ボタンと、下の列（表情・かたち・なでる・撮影）を休ませる。
+   どれも押すと、つりが終わってしまう（撮影はベンチへ移る）ので、やりとりの最中にうっかり押さないように。 */
+#viewportWrap.fishing #actionCluster {
+  visibility: hidden;
+}
+#viewportWrap.fishing #sceneActions {
+  display: none;
+}
+
+#btnFish {
+  grid-area: main;
+  position: relative;
+  width: var(--fc-size);
+  height: var(--fc-size);
+  gap: 1px;
+  background: linear-gradient(180deg, #ffe08a 0%, #ffc53d 100%);
+  color: #222532;
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#btnFish .fc-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+#btnFish .fc-how {
+  font-size: 9.5px;
+  line-height: 1.15;
+}
+#btnFish .fc-how:empty {
+  display: none;
+}
+#btnFish .fc-verb {
+  font-size: 16px;
+  line-height: 1.1;
+  letter-spacing: .02em;
+}
+#btnFish.holding {
+  transform: translateY(3px) scale(.96);
+  box-shadow: 0 1px 0 #222532;
+  background: linear-gradient(180deg, #ffd25c 0%, #ffb21f 100%);
+}
+/* 投げている・つりあげている間など、押しても何もないとき */
+#btnFish.idle {
+  opacity: .72;
+}
+/* 魚があばれている（はじめのうちだけ「いまは はなす」と出す） */
+#btnFish.wave {
+  background: linear-gradient(180deg, #d7eeff 0%, #7cc0f2 100%);
+}
+/* 魚が寄ってきた分の輪 */
+#btnFish .fc-ring {
+  position: absolute;
+  inset: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 24px);
+  overflow: visible;
+  opacity: 0;
+  transition: opacity .2s ease;
+  pointer-events: none;
+}
+#btnFish .fc-ring circle {
+  fill: none;
+}
+#btnFish .fc-ring .ring-edge {
+  stroke: #222532;
+  stroke-width: 10;
+}
+#btnFish .fc-ring .ring-track {
+  stroke: rgba(255, 255, 255, .92);
+  stroke-width: 6.5;
+}
+#btnFish .fc-ring .ring-fill {
+  stroke: #3e9be0;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0 100;
+}
+#btnFish .fc-fish {
+  position: absolute;
+  inset: -12px;
+  transform: rotate(calc(var(--p, 0) * 1turn));
+  opacity: 0;
+  transition: opacity .2s ease;
+  pointer-events: none;
+}
+#btnFish .fc-fish::before {
+  content: '🐟';
+  position: absolute;
+  top: 4.2%;
+  left: 50%;
+  font-size: 17px;
+  line-height: 1;
+  /* 頭を進む向き（時計まわり）へ */
+  transform: translate(-50%, -50%) scaleX(-1);
+}
+#btnFish.fighting :is(.fc-ring, .fc-fish) {
+  opacity: 1;
+}
+#btnFish.rough .fc-fish::before {
+  animation: fc-wiggle .2s ease-in-out infinite alternate;
+}
+/* キーボードで遊ぶ人に、E キーでも押せることを見せる */
+#btnFish .fc-key {
+  display: none;
+  position: absolute;
+  top: -16px;
+  left: -16px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: 2px solid #222532;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 2px 0 #222532;
+  color: #222532;
+  font: 800 11px/18px 'JetBrains Mono', monospace;
+  text-align: center;
+}
+@media (hover: hover) and (pointer: fine) {
+  #btnFish .fc-key {
+    display: block;
+  }
+}
+
+#btnFishQuit {
+  grid-area: quit;
+  width: var(--fc-quit);
+  height: var(--fc-quit);
+  background: rgba(255, 255, 255, .94);
+  color: #222532;
+  font-size: 10px;
+  pointer-events: auto;
+}
+#btnFishQuit .fc-quit-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+/* やりとり・つりあげの間は出さない（場所はそのまま） */
+#btnFishQuit.gone {
+  visibility: hidden;
+}
+
+/* 糸の張りのメーター（縦）。下の青＝ゆるい、白＝ふつう、黄色＝ちょうどいい、上の赤＝切れそう。 */
+#fishGauge {
+  grid-area: gauge;
+  position: relative;
+  padding: 8px 9px;
+  background: rgba(255, 255, 255, .94);
+  border: 2.5px solid #222532;
+  border-radius: 16px;
+  box-shadow: 0 3px 0 rgba(34, 37, 50, .28);
+  pointer-events: none;
+  transition: box-shadow .15s ease, background-color .15s ease, border-color .15s ease;
+}
+#fishGauge.hidden {
   display: none;
 }
 .fg-bar {
   position: relative;
-  width: 104px;
-  height: 10px;
-  border: 1.5px solid #222532;
-  border-radius: 6px;
-  overflow: hidden;
-  /* ゆるい（青）・ふつう（白）・ちょうどいい（黄）・切れそう（赤） */
-  background: linear-gradient(90deg, #bfe2ff 0 15%, #f3f1ea 15% 45%, #ffe17a 45% 80%, #ff9b8a 80% 100%);
+  width: 24px;
+  height: var(--fg-len);
+  border: 2px solid #222532;
+  border-radius: 999px;
+  /* 境目は fishing-rules.js の ZONE と同じ */
+  background: linear-gradient(0deg, #a9d2ff 0 15%, #f6f2e8 15% 45%, #ffd84d 45% 80%, #ff8a73 80% 100%);
+}
+/* 黄色の帯を指す札 */
+.fg-tag {
+  position: absolute;
+  right: calc(100% + 20px);
+  bottom: 62.5%;
+  transform: translateY(50%);
+  padding: 2px 8px;
+  border: 2px solid #222532;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 0 rgba(34, 37, 50, .25);
+  color: #222532;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: background-color .15s ease;
+}
+.fg-tag::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  margin-top: -5px;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid #222532;
 }
 .fg-needle {
   position: absolute;
-  top: -2px;
-  bottom: -2px;
-  width: 4px;
-  margin-left: -2px;
-  border-radius: 2px;
+  z-index: 1;
+  left: -10px;
+  right: -10px;
+  bottom: 0;
+  height: 8px;
+  margin-bottom: -4px;
+  border-radius: 4px;
   background: #222532;
+  box-shadow: 0 0 0 2px #fff;
 }
-.fg-track {
-  position: relative;
-  width: 104px;
-  height: 4px;
-  border-radius: 3px;
-  background: rgba(34, 37, 50, .18);
-  overflow: hidden;
+#fishGauge[data-zone="sweet"] {
+  box-shadow: 0 0 0 4px rgba(255, 216, 77, .9), 0 3px 0 rgba(34, 37, 50, .28);
 }
-.fg-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: #4aa3df;
+#fishGauge[data-zone="sweet"] .fg-tag {
+  background: #ffd84d;
 }
-.fish-gauge[data-zone="sweet"] {
-  box-shadow: 0 0 0 3px rgba(255, 225, 122, .8), 0 2px 0 rgba(34, 37, 50, .25);
-}
-.fish-gauge.warn .fg-bar {
+#fishGauge.warn .fg-bar {
   animation: fg-shake .18s linear infinite;
 }
 /* 魚があばれそう・あばれている間は、ふちが波の色になる */
-.fish-gauge.rough {
+#fishGauge.rough {
   border-color: #3E8FD0;
-  background: rgba(225, 241, 255, .94);
+  background: rgba(225, 241, 255, .95);
 }
-.clean-view .fish-gauge {
-  display: none;
+
+/* PC では、もうひと回り大きく */
+@media (min-width: 860px) and (min-height: 501px) {
+  #fishControl { --fc-size: 88px; --fg-len: 190px; }
+}
+/* 小さいスマホ */
+@media (max-width: 359px) {
+  #fishControl { --fc-size: 78px; --fc-quit: 46px; column-gap: 12px; }
+}
+/* 横向きのスマホは高さが足りないので、メーターを画面の高さに合わせる（右上のボタンにかからない） */
+@media (max-height: 460px) {
+  #fishControl {
+    --fc-size: 72px;
+    --fc-quit: 46px;
+    --fg-len: clamp(90px, calc(100dvh - 234px), 170px);
+    row-gap: 12px;
+  }
+  #btnFish .fc-icon { font-size: 19px; }
+  #btnFish .fc-verb { font-size: 14.5px; }
+  #btnFish .fc-how { font-size: 9px; }
 }
 @keyframes fg-shake {
   0%, 100% { transform: translateX(0); }
   50% { transform: translateX(2px); }
 }
+@keyframes fc-wiggle {
+  from { transform: translate(-50%, -50%) scaleX(-1) rotate(-16deg); }
+  to { transform: translate(-50%, -50%) scaleX(-1) rotate(16deg); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .fish-gauge.warn .fg-bar {
+  #fishGauge.warn .fg-bar {
     animation: none;
     outline: 2px solid #ff6b57;
+  }
+  #btnFish.rough .fc-fish::before {
+    animation: none;
   }
 }

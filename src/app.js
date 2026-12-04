@@ -23,7 +23,7 @@ import { createCheekNuzzle } from './world/cheek-nuzzle.js?v=4';
 import { createIdleExchange, createSnackTime } from './world/plaza-moments.js?v=8';
 import { createBenchPhoto, createSharedNap, createWaryStep } from './world/plaza-play.js?v=16';
 import { createNapHunt } from './world/nap-hunt.js?v=22';
-import { createMeadowPlay } from './world/meadow-play.js?v=15';
+import { createMeadowPlay } from './world/meadow-play.js?v=16';
 import { createRainPlay } from './world/rain-play.js?v=6';
 import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt, phaseAt } from './world/daytime.js?v=2';
 import { createHabitPlay } from './world/habit-play.js?v=10';
@@ -149,10 +149,9 @@ function initApp() {
     },
     fishCount: (id) => notebook.fishCount(id),
     fishTotal: () => notebook.fishTotal,
-    // つりの糸の張り（null で消す）。anchor のあたりに出す。
-    fishGauge(data, anchor) {
+    // つりの糸の張り（null で消す）。右下のつりの操作の上に出す（2つめの引数は古い呼び方の名残で、使わない）。
+    fishGauge(data) {
       fishGauge.data = data;
-      if (anchor) fishGauge.anchor.copy(anchor);
     },
     release(actor) {
       world.critters.release(actor);
@@ -345,38 +344,52 @@ function initApp() {
     return play;
   }
 
-  // つりの糸の張りメーター。キャラと浮きの間に出す（どの画質でもくっきり見えるよう、画面の上に重ねる）。
+  // つりの操作（つりの間だけ、右下に出す）。丸いボタンで投げる・あわせる・巻く。上の縦のメーターは糸の張り、
+  // ボタンのまわりの輪は魚が寄ってきた分。
+  const fishControlEl = document.getElementById('fishControl');
+  const fishButton = document.getElementById('btnFish');
+  const fishQuitButton = document.getElementById('btnFishQuit');
   const fishGaugeEl = document.getElementById('fishGauge');
   const fishGauge = {
-    data: null, anchor: new THREE.Vector3(), pos: new THREE.Vector3(),
-    needle: fishGaugeEl?.querySelector('.fg-needle'), fill: fishGaugeEl?.querySelector('.fg-fill'),
+    data: null,
+    needle: fishGaugeEl?.querySelector('.fg-needle'),
+    ringFill: fishButton?.querySelector('.ring-fill'),
+    icon: fishButton?.querySelector('.fc-icon'),
+    how: fishButton?.querySelector('.fc-how'),
+    verb: fishButton?.querySelector('.fc-verb'),
   };
+  const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+  // act はつりの遊びが出す操作（null ならつりをしていない）。毎フレーム、決定ボタンと同じときに呼ぶ。
+  function syncFishControl(act) {
+    if (!fishControlEl || !fishButton) return;
+    viewportWrap.classList.toggle('fishing', Boolean(act));
+    fishControlEl.classList.toggle('hidden', !act);
+    if (!act) return;
+    setText(fishGauge.icon, act.wave ? '🌊' : '🎣');
+    setText(fishGauge.how, act.how || '');
+    setText(fishGauge.verb, act.short || '…');
+    fishButton.classList.toggle('wave', Boolean(act.wave));
+    fishButton.classList.toggle('idle', act.id === 'wait');
+    fishButton.classList.toggle('holding', actionHeld());
+    const title = `${act.label}（Eキーでも操作）`;
+    if (fishButton.title !== title) fishButton.title = title;
+    fishQuitButton?.classList.toggle('gone', !meadowPlay.fishing.canStop());
+  }
   function renderFishGauge() {
-    if (!fishGaugeEl) return;
+    if (!fishGaugeEl || !fishButton) return;
     const { data } = fishGauge;
-    const show = Boolean(data) && appState.mode === 'world';
+    const show = Boolean(data) && appState.mode === 'world' && !fishControlEl.classList.contains('hidden');
     fishGaugeEl.classList.toggle('hidden', !show);
-    fishGauge.fixed = false;
+    fishButton.classList.toggle('fighting', show);
+    fishButton.classList.toggle('rough', show && Boolean(data.rough));
     if (!show) return;
-    fishGauge.needle.style.left = `${(data.tension * 100).toFixed(1)}%`;
-    fishGauge.fill.style.width = `${(data.progress * 100).toFixed(1)}%`;
+    fishGauge.needle.style.bottom = `${(data.tension * 100).toFixed(1)}%`;
+    const p = Math.min(1, Math.max(0, data.progress));
+    fishButton.style.setProperty('--p', p.toFixed(3));
+    if (fishGauge.ringFill) fishGauge.ringFill.style.strokeDasharray = `${(p * 100).toFixed(1)} 100`;
     if (fishGaugeEl.dataset.zone !== data.zone) fishGaugeEl.dataset.zone = data.zone;
     fishGaugeEl.classList.toggle('warn', Boolean(data.warn));
     fishGaugeEl.classList.toggle('rough', Boolean(data.rough));
-    // ふだんは、押しているボタンのすぐ上に出す（画面上の説明や、頭の上のふきだしと重ならない）。
-    // ボタンが見えないとき（表情メニューを開いているときなど）だけ、キャラと浮きの間に出す。
-    const button = document.getElementById('btnPlazaAction');
-    const rect = button && !button.classList.contains('hidden') && getComputedStyle(button).visibility !== 'hidden'
-      ? button.getBoundingClientRect() : null;
-    if (rect && rect.width > 0) {
-      const wrap = viewportWrap.getBoundingClientRect();
-      fishGaugeEl.style.left = `${Math.round(rect.left + rect.width / 2 - wrap.left)}px`;
-      fishGaugeEl.style.top = `${Math.round(rect.top - wrap.top - 8)}px`;
-      fishGaugeEl.style.visibility = '';
-      fishGauge.fixed = true;
-    } else {
-      projectBubble(fishGaugeEl, fishGauge.pos.copy(fishGauge.anchor));
-    }
   }
 
   const pickupEl = document.getElementById('pickupLabel');
@@ -970,7 +983,10 @@ function initApp() {
     };
     const meadow = action === 'meadow' ? plays.action(player, companion) : null;
     const label = meadow ? meadow.label : (labels[action] || '');
-    plazaActionButton.classList.toggle('hidden', !action);
+    // つりの間は、ふつうの決定ボタンの代わりに、右下のつりの丸いボタンを使う（文字は決定ボタンにも入れておく）。
+    const fishing = meadow && meadowPlay.id === 'fish' ? meadow : null;
+    syncFishControl(fishing);
+    plazaActionButton.classList.toggle('hidden', !action || Boolean(fishing));
     plazaActionButton.classList.toggle('urgent', Boolean(meadow?.urgent));
     plazaActionButton.classList.toggle('holding', Boolean(meadow?.hold) && actionHeld());
     // 長押しで遊んでいる間（つり・流れ星）は、スマホの表情バーを閉じてボタンを見せる。
@@ -1434,28 +1450,40 @@ function initApp() {
   eveningButton?.addEventListener('click', () => setEvening(!appState.evening));
   snowButton?.addEventListener('click', () => { setTimeFlows(false); setSnow(!appState.snow, true); });
   rainButton?.addEventListener('click', () => { setTimeFlows(false); setRain(!appState.rain, true); });
-  plazaActionButton.addEventListener('click', () => {
-    // 長押しの遊び（つりで投げる・巻く）は、押している間の状態で動かす。離したときのクリックは使わない。
-    if (actionClickSuppressed) {
-      actionClickSuppressed = false;
-      return;
-    }
-    usePlazaAction();
+  // 決定ボタンと、つりの丸いボタン。どちらも、押している間（長押し）とタップを同じように扱う。
+  function bindActionButton(button) {
+    button.addEventListener('click', () => {
+      // 長押しの遊び（つりで投げる・巻く）は、押している間の状態で動かす。離したときのクリックは使わない。
+      if (actionClickSuppressed) {
+        actionClickSuppressed = false;
+        return;
+      }
+      usePlazaAction();
+    });
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      // 長押しの遊びの間は、スマホの長押しメニューや文字選択を出さない。
+      if (holdActionShown()) e.preventDefault();
+      actionPointer = e.pointerId;
+      actionClickSuppressed = holdActionShown();
+      if (actionClickSuppressed) actionPressed = true;
+      try { button.setPointerCapture(e.pointerId); } catch (_) { /* 押している間だけ見る */ }
+    });
+    const releaseActionPointer = (e) => { if (e.pointerId === actionPointer) actionPointer = null; };
+    button.addEventListener('pointerup', releaseActionPointer);
+    button.addEventListener('pointercancel', releaseActionPointer);
+    button.addEventListener('lostpointercapture', releaseActionPointer);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  bindActionButton(plazaActionButton);
+  if (fishButton) bindActionButton(fishButton);
+  // つりをやめる（歩き出したときと同じ）。やりとりの最中は、ボタンを出さない。
+  fishQuitButton?.addEventListener('click', () => {
+    if (meadowPlay.id !== 'fish' || !meadowPlay.fishing.canStop()) return;
+    actionPointer = null;
+    meadowPlay.cancel(player, companion);
+    syncPlazaAction();
   });
-  plazaActionButton.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    // 長押しの遊びの間は、スマホの長押しメニューや文字選択を出さない。
-    if (holdActionShown()) e.preventDefault();
-    actionPointer = e.pointerId;
-    actionClickSuppressed = holdActionShown();
-    if (actionClickSuppressed) actionPressed = true;
-    try { plazaActionButton.setPointerCapture(e.pointerId); } catch (_) { /* 押している間だけ見る */ }
-  });
-  const releaseActionPointer = (e) => { if (e.pointerId === actionPointer) actionPointer = null; };
-  plazaActionButton.addEventListener('pointerup', releaseActionPointer);
-  plazaActionButton.addEventListener('pointercancel', releaseActionPointer);
-  plazaActionButton.addEventListener('lostpointercapture', releaseActionPointer);
-  plazaActionButton.addEventListener('contextmenu', (e) => e.preventDefault());
   const forgetActionPress = () => {
     actionPointer = null;
     actionPressed = false;
@@ -1919,10 +1947,9 @@ function initApp() {
   }
   // 画面のボタン類（上のバー・下の操作・仮想パッド）。ふきだしは、これらの上にはかぶせない。
   const hudBlockers = ['#topHudBar > div', '#characterPicker', '#plazaTools', '#btnToggleHud', '#sceneActions button',
-    '#mobileEmoteBar', '#formMenu', '#joyZone', '#actionCluster'];
+    '#mobileEmoteBar', '#formMenu', '#joyZone', '#actionCluster', '#fishControl button', '#fishGauge', '#fishGauge .fg-tag'];
   function layoutOverlays(dt) {
     const movers = [speechBubbleEl, plazaBubbleEl, friendBubbleEl, pickupEl];
-    if (!fishGauge.fixed) movers.splice(1, 0, fishGaugeEl);
     const isShown = (el) => el && !el.classList.contains('hidden') && el.style.visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
     const active = movers.filter((el) => {
       if (isShown(el)) return true;
@@ -1935,7 +1962,6 @@ function initApp() {
     const placed = [];
     const toast = document.querySelector('#toastContainer > div');
     if (toast && +getComputedStyle(toast).opacity > .1) placed.push(toRel(overlayRect(toast)));
-    if (fishGauge.fixed && !fishGaugeEl.classList.contains('hidden')) placed.push(toRel(overlayRect(fishGaugeEl)));
     let bottomLimit = graphics.height - 120;
     for (const el of document.querySelectorAll(hudBlockers.join(','))) {
       if (el.hidden || el.classList.contains('hidden')) continue;
@@ -1954,7 +1980,7 @@ function initApp() {
       if (!Number.isFinite(baseTop)) continue;
       // このフレームで頭の上に置きなおした、もとの位置（ふきだしのしっぽの分だけ下に余白）。
       const own = toRel(overlayRect(el));
-      const tail = el === pickupEl || el === fishGaugeEl ? 2 : 9;
+      const tail = el === pickupEl ? 2 : 9;
       const base = { left: own.left - overlayGap, right: own.right + overlayGap, top: own.top - overlayGap, bottom: own.bottom + tail };
       // 動かさない位置と、横に重なる相手それぞれの「すぐ上」「すぐ下」を候補にして、
       // だれにも重ならず画面に収まるうちで、いちばん動きの小さい位置を選ぶ。

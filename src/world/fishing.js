@@ -481,22 +481,28 @@ export function createFishing({ fx, effects, ripple, splashAt, say, setLook, pre
     }
   }
 
+  // label はふつうの決定ボタン用の文。short と how は、つりの丸いボタン用（how が小さく上、short が大きく下）。
   function action() {
     const c = current;
     if (!c) return null;
     switch (c.phase) {
-      case 'ready': return { id: 'cast', label: c.ice ? '🎣 おして 糸をたらす' : '🎣 ながおしで なげる', hold: true };
-      case 'charge': return { id: 'cast', label: '🎣 はなして なげる', hold: true };
+      case 'ready':
+        return c.ice
+          ? { id: 'cast', label: '🎣 おして 糸をたらす', how: 'おして', short: 'たらす', hold: true }
+          : { id: 'cast', label: '🎣 ながおしで なげる', how: 'ながおしで', short: 'なげる', hold: true };
+      case 'charge': return { id: 'cast', label: '🎣 はなして なげる', how: 'はなすと', short: 'なげる', hold: true };
       case 'wait':
       case 'bite':
         // 沈んでも文字は変えない（浮きを見てあわせる）。
-        return { id: 'strike', label: c.waitLabel, hold: true };
+        return { id: 'strike', label: c.waitLabel, how: c.waitHow, short: 'あわせる', hold: true };
       case 'fight': {
         const f = c.fight;
         const rough = f.state === 'run' || f.state === 'jump' || f.state === 'telegraph';
-        return { id: 'reel', label: c.teach && rough ? '🌊 いまは はなして' : '🎣 ながおしで まく', hold: true };
+        return c.teach && rough
+          ? { id: 'reel', label: '🌊 いまは はなして', how: 'いまは', short: 'はなす', wave: true, hold: true }
+          : { id: 'reel', label: '🎣 ながおしで まく', how: 'ながおしで', short: 'まく', hold: true };
       }
-      default: return { id: 'wait', label: '🎣 …', hold: true };
+      default: return { id: 'wait', label: '🎣 …', how: '', short: '…', hold: true };
     }
   }
 
@@ -712,6 +718,7 @@ export function createFishing({ fx, effects, ripple, splashAt, say, setLook, pre
     setPhase('wait');
     c.empty = !c.fish;
     c.waitLabel = guide.hooks < 3 ? '🎣 しずんだら あわせる' : '🎣 あわせる';
+    c.waitHow = guide.hooks < 3 ? 'しずんだら' : '';
     if (!c.fish) {
       c.biteAt = Infinity;
       c.giveUp = 6;
@@ -1220,6 +1227,11 @@ export function createFishing({ fx, effects, ripple, splashAt, say, setLook, pre
     // ジャンプ：投げる前と待っている間だけ、つりをやめる。やりとり中は何もしない。
     canQuit() {
       return !current || ['ready', 'wait', 'after'].includes(current.phase);
+    },
+    // 「やめる」ボタンを出しておける間。やりとり・つりあげの最中だけ出さない。
+    // あたりの瞬間にボタンが消えると合図になってしまうので、待つ間とあたりは同じにする。
+    canStop() {
+      return Boolean(current) && !['fight', 'reel', 'show'].includes(current.phase);
     },
     get phase() { return current?.phase ?? null; },
     get shadows() { return shadows; },
