@@ -26,6 +26,7 @@ import { createNapHunt } from './world/nap-hunt.js?v=22';
 import { createMeadowPlay } from './world/meadow-play.js?v=16';
 import { createRainPlay } from './world/rain-play.js?v=6';
 import { DAY_LENGTH, PHASE_CLOCK, afterNap, daylightAt, phaseAt } from './world/daytime.js?v=2';
+import { WEATHER, between, nextShower, weatherAfterNap, weatherLasts } from './world/weather.js?v=1';
 import { createHabitPlay } from './world/habit-play.js?v=10';
 import { createNightPlay } from './world/night-play.js?v=2';
 import { createFriends } from './world/friends.js?v=2';
@@ -38,7 +39,7 @@ import { createTransparentPng } from './export/png.js';
 import { buildCharacterGlb } from './export/glb.js';
 import { downloadFile } from './export/download.js';
 import { canShareImages, shareImage } from './export/share.js?v=1';
-import { createPrefsStore } from './prefs.js?v=5';
+import { createPrefsStore } from './prefs.js?v=6';
 import { bindControls } from './input/controls.js?v=4';
 import { createMenus, isCompactViewport } from './ui/menus.js?v=5';
 
@@ -1331,7 +1332,7 @@ function initApp() {
   let lastDaylight = null;
   let lastPhaseId = null;
   let clockSaved = 0;
-  let weatherTimer = 150 + Math.random() * 120;
+  let weatherTimer = between(WEATHER.firstCheck);
   function applyDaylight(force = false) {
     const light = daylightAt(clock);
     if (!force && lastDaylight && Math.abs(light.evening - lastDaylight.evening) < .003 && Math.abs(light.night - lastDaylight.night) < .003) return;
@@ -1372,22 +1373,19 @@ function initApp() {
     setClock(PHASE_CLOCK[id] ?? PHASE_CLOCK.day);
   }
   // テントでひと眠り：次の時間帯へ。起きたら天気が変わっていることもある（雪は寝ているあいだにだけ変わる）。
+  // 変わりやすさは weather.js にまとめてある。
   function advanceTime() {
     const next = afterNap(clock);
     setClock(PHASE_CLOCK[next]);
     if (timeFlows) {
-      if (appState.snow) {
-        if (Math.random() < .45) setSnow(false);
-      } else if (Math.random() < (next === 'day' ? .22 : .14)) {
-        setSnow(true);
-      } else if (appState.rain ? Math.random() < .5 : Math.random() < .2) {
-        setRain(!appState.rain);
-      }
-      weatherTimer = 150 + Math.random() * 150;
+      const weather = weatherAfterNap(appState, next);
+      if (weather.snow !== appState.snow) setSnow(weather.snow);
+      if (weather.rain !== appState.rain) setRain(weather.rain);
+      weatherTimer = weather.wait;
     }
     return next;
   }
-  // 広場にいる間、時間を進める。雨はときどき降りだして、しばらくするとやむ。
+  // 広場にいる間、時間を進める。雨はときどき（にわか雨が）降りだして、しばらくするとやむ。
   function updateDaytime(dt) {
     if (appState.mode !== 'world' || napHunt.active) return;
     if (timeFlows) {
@@ -1395,17 +1393,19 @@ function initApp() {
       clockSaved += dt;
       if (clockSaved > 15) {
         clockSaved = 0;
-        remember({ clock: Math.round(clock) });
+        // 最後に遊んでいた時刻も残す（しばらくあけて戻ったとき、天気を変えるため）。
+        remember({ clock: Math.round(clock), lastSeen: Date.now() });
       }
       weatherTimer -= dt;
       if (weatherTimer <= 0) {
-        weatherTimer = (appState.rain ? 160 : 200) + Math.random() * 160;
-        if (appState.rain) setRain(false, true);
-        else if (!appState.snow && Math.random() < .38) setRain(true, true);
+        const shower = nextShower(appState);
+        weatherTimer = shower.wait;
+        if (shower.rain !== appState.rain) setRain(shower.rain, true);
       }
     }
     applyDaylight();
   }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && timeFlows) remember({ lastSeen: Date.now() }); });
   function setTimeFlows(on) {
     timeFlows = on;
     const box = document.getElementById('chkTimeFlows');
@@ -2259,8 +2259,12 @@ function initApp() {
   if (typeof prefs.clock === 'number') clock = prefs.clock;
   else if (prefs.evening) clock = PHASE_CLOCK.evening;
   applyDaylight(true);
-  if (prefs.snow) setSnow(true);
-  else if (prefs.rain) setRain(true);
+  // しばらく（30分より長く）あけて戻ったら、前の天気はたいてい変わっている。時間を止めて自分で決めた天気は、そのまま。
+  const weatherKept = !timeFlows || weatherLasts(prefs.lastSeen);
+  if (weatherKept && prefs.snow) setSnow(true);
+  else if (weatherKept && prefs.rain) setRain(true);
+  else if (prefs.snow || prefs.rain) remember({ snow: false, rain: false });
+  if (timeFlows) remember({ lastSeen: Date.now() });
   // 相方は最初からいっしょに歩いている（設定でひとりにもできる）。
   if (prefs.companion !== false && !companion) createCompanion(companionSpot(new THREE.Vector3()));
   menus.syncLayout();
